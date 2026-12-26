@@ -448,7 +448,56 @@
         }
     }
 
+    function copyToClipboard(text) {
+        if (navigator.clipboard && window.isSecureContext) {
+            return navigator.clipboard.writeText(text);
+        }
+        return new Promise((resolve, reject) => {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.setAttribute('readonly', '');
+            ta.style.position = 'fixed';
+            ta.style.top = '-1000px';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            try {
+                const ok = document.execCommand('copy');
+                document.body.removeChild(ta);
+                ok ? resolve() : reject(new Error('copy failed'));
+            } catch (err) {
+                document.body.removeChild(ta);
+                reject(err);
+            }
+        });
+    }
+
+    function initHashtagCopy() {
+        document.querySelectorAll('.video-cta-hashtag[data-copy-text]').forEach(btn => {
+            if (btn.dataset.copyBound) return;
+            btn.dataset.copyBound = '1';
+            btn.addEventListener('click', async () => {
+                const text = btn.dataset.copyText || '#starveneon';
+                try {
+                    await copyToClipboard(text);
+                    if (window.UIUtils && typeof window.UIUtils.showToast === 'function') {
+                        const msg = (window.I18n && typeof window.I18n.translate === 'function' && window.I18n.translate('hashtagCopied')) || 'Хештег скопирован';
+                        window.UIUtils.showToast(msg, 'success');
+                    }
+                    btn.classList.add('is-copied');
+                    setTimeout(() => btn.classList.remove('is-copied'), 1200);
+                } catch (err) {
+                    if (window.UIUtils && typeof window.UIUtils.showToast === 'function') {
+                        const msg = (window.I18n && typeof window.I18n.translate === 'function' && window.I18n.translate('hashtagCopyError')) || 'Не удалось скопировать';
+                        window.UIUtils.showToast(msg, 'error');
+                    }
+                }
+            });
+        });
+    }
+
     function init() {
+        initHashtagCopy();
         const container = document.getElementById('hashtag-videos');
         if (container) loadHashtagVideos('hashtag-videos');
     }

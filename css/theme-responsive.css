@@ -48,7 +48,7 @@
 @media (max-width: 900px) {
     .projects-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
     .projects-grid--featured { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 100%; }
-    .tools-container { max-width: 100%; }
+    .tools-container { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; max-width: 100%; }
     .video-grid { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
     .license-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
     .license-summary-card { padding: 14px 13px 12px; }
@@ -252,7 +252,7 @@
     /* Сетки */
     .projects-grid,
     .projects-grid--featured { grid-template-columns: 1fr; }
-    .tools-container { grid-template-columns: 1fr; max-width: 420px; }
+    .tools-container { grid-template-columns: 1fr; max-width: none; }
     .future-game-icon { width: 72px; height: 72px; }
     .future-icon-heart { width: 26px; height: 26px; font-size: 10px; }
     .future-tool-media { font-size: 36px; }

@@ -288,11 +288,19 @@
     font-family: var(--font-family);
     font-size: 12px;
     letter-spacing: .03em;
+    line-height: 1.2;
     color: #fff;
     background: linear-gradient(135deg, rgba(255, 93, 143, .32), rgba(139, 92, 246, .32));
     border: 1px solid rgba(255, 93, 143, .5);
     box-shadow: 0 8px 18px -10px rgba(255, 93, 143, .8);
+    cursor: pointer;
+    appearance: none;
+    -webkit-appearance: none;
+    transition: transform .18s var(--ease-out), filter .18s, border-color .18s;
 }
+.video-cta-hashtag:hover { filter: brightness(1.12); transform: translateY(-1px); border-color: rgba(255, 93, 143, .7); }
+.video-cta-hashtag:active { transform: translateY(0) scale(.97); }
+.video-cta-hashtag:focus-visible { outline: 2px solid var(--accent-light); outline-offset: 2px; }
 .video-cta-hashtag i { font-size: 10px; color: #ffb1c7; }
 .video-cta .button.small { padding: 8px 14px; font-size: 11.5px; }
 @keyframes videoCtaGlow {
@@ -799,6 +807,7 @@
     padding: 26px 22px 22px;
     background: transparent;
 }
+.desc-block.block-follow:hover .desc-text { background: transparent; }
 .desc-block.block-follow .desc-text h3 { justify-content: center; margin-bottom: 8px; }
 .desc-block.block-follow .desc-text p {
     max-width: 560px;
@@ -818,6 +827,10 @@
 .desc-block .desc-text .footer-credit p { font-size: 12.5px; color: var(--text-muted); margin: 0; line-height: 1.6; }
 .desc-block .desc-text .footer-credit strong { color: var(--accent-3) !important; font-weight: 600; }
 .desc-block [data-social-badges] { display: flex; justify-content: center; }
+.social-badge:hover,
+.social-badge:focus-visible { color: #fff; }
+.social-badge.badge-telegram-dm:hover { color: #5cc4f0; }
+.social-badge.badge-discord-dm:hover { color: #8b94ff; }
 
 /* ==========================================================================
    Обновления, обратная связь, видео, новости
@@ -1701,6 +1714,9 @@ section[aria-label*="бновлен"]:not(.card),
     display: flex;
     flex-direction: column;
     gap: 8px;
+    width: 100%;
+    max-width: 660px;
+    margin: 0 auto;
 }
 .platform-plate {
     position: relative;

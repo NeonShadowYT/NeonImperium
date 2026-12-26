@@ -15,15 +15,15 @@
 //   — Non-http(s) запросы пропускаются.
 //   — Opaque не кешируется для CSS/JS — нельзя проверить SRI-целостность.
 
-importScripts('js/config.js?v=13');
+importScripts('js/config.js?v=14');
 
 const NC = (typeof self !== 'undefined' && self.NeonConfig) || {};
 
 const SW_CACHE_NAMES = NC.SW_CACHE_NAMES || {
-    STATIC: 'static-v13',
-    DYNAMIC: 'dynamic-v13',
-    IMAGES: 'images-v13',
-    API: 'github-api-v13',
+    STATIC: 'static-v14',
+    DYNAMIC: 'dynamic-v14',
+    IMAGES: 'images-v14',
+    API: 'github-api-v14',
     RSS: 'rss-v6'
 };
 
