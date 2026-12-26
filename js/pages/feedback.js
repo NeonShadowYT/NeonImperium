@@ -408,18 +408,20 @@
     const type = issue.labels.find(l=>l.name.startsWith('type:'))?.name.split(':')[1] || 'idea';
     const icon = type === 'idea' ? '💡' : type === 'bug' ? '🐛' : '⭐';
     let summary = extractSummary(issue.body) || (issue.body||'').substring(0,120)+'…';
-    // tilt-card — 3D-вращение. project-image нет (там эмодзи-иконка), поэтому только tilt.
-    const card = createElement('div', 'project-card-link tilt-card', { cursor: 'pointer' });
+    // Та же компактная карточка и тот же 3D-tilt, что у обновлений.
+    const card = createElement('div', 'project-card-link tilt-card feedback-card', { cursor: 'pointer' });
     card.dataset.issueNumber = issue.number;
     const inner = createElement('div', 'project-card');
-    const imgW = createElement('div', 'image-wrapper', { display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg-primary)', fontSize: '48px' });
-    imgW.textContent = icon;
+    const imgW = createElement('div', 'image-wrapper feedback-card-cover');
+    const emoji = createElement('span', 'feedback-card-emoji', {}, { 'aria-hidden': 'true' });
+    emoji.textContent = icon;
+    imgW.appendChild(emoji);
     const title = createElement('h3');
     title.textContent = issue.title.length > 70 ? issue.title.slice(0,70)+'…' : issue.title;
-    const preview = createElement('p', 'text-secondary', { fontSize: '13px', overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: '2', WebkitBoxOrient: 'vertical' });
+    const preview = createElement('p', 'text-secondary news-preview');
     preview.textContent = summary.replace(/\n/g,' ');
-    const footer = createElement('div', '', { display: 'flex', justifyContent: 'space-between', fontSize: '12px', color: 'var(--text-secondary)', marginTop: 'auto', paddingTop: '10px' });
-    footer.innerHTML = `<span><i class="fas fa-user"></i> ${escapeHtml(issue.user.login)}</span><span><i class="fas fa-calendar-alt"></i> ${new Date(issue.created_at).toLocaleDateString()}</span><span><i class="fas fa-comment"></i> ${issue.comments}</span>`;
+    const footer = createElement('div', 'feedback-card-footer');
+    footer.innerHTML = `<span><i class="fas fa-user"></i> ${escapeHtml(issue.user.login)}</span><span><i class="fas fa-calendar-alt"></i> ${new Date(issue.created_at).toLocaleDateString()}</span><span><i class="fas fa-comment"></i> ${issue.comments || 0}</span>`;
     inner.append(imgW, title, preview, footer);
     card.appendChild(inner);
     card.addEventListener('click', async e => {

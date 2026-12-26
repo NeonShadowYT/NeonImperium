@@ -212,6 +212,7 @@
       case 'editPost': return 'Редактировать пост';
       case 'update': return 'Обновить';
       case 'publish': return 'Опубликовать';
+      case 'viewsLabel': return 'Просмотры';
       default: return key;
     }
   }
@@ -276,19 +277,19 @@
 
     const heartCount = counts.get('heart') || 0;
     const isHeartActive = userReactions.has('heart');
-    const heartBtn = createElement('button', 'reaction-button', {
+    const heartBtn = createElement('button', 'reaction-button' + (isHeartActive ? ' active' : ''), {
       display: 'inline-flex', alignItems: 'center', gap: '4px',
       padding: '4px 10px',
       borderRadius: '30px',
       fontSize: '13px',
       cursor: isHeartActive ? 'default' : 'pointer',
       border: '1px solid var(--border)',
-      background: isHeartActive ? 'var(--accent)' : 'var(--bg-primary)',
+      background: isHeartActive ? 'var(--accent-strong)' : 'var(--bg-primary)',
       color: isHeartActive ? '#fff' : 'var(--text-secondary)',
       transition: 'background 0.15s, border-color 0.15s, color 0.15s, transform 0.1s',
-      opacity: isHeartActive ? '1' : '0.8',
-      pointerEvents: isHeartActive ? 'none' : 'auto'
-    }, { type: 'button', disabled: isHeartActive });
+      opacity: isHeartActive ? '1' : '0.8'
+    }, { type: 'button', 'aria-pressed': isHeartActive ? 'true' : 'false' });
+    if (isHeartActive) heartBtn.disabled = true;
     heartBtn.innerHTML = sanitizeHtml(`<span class="reaction-emoji">❤️</span><span class="reaction-count">${heartCount || ''}</span>`);
 
     if (!isHeartActive) {
@@ -297,8 +298,10 @@
         if (!currentUser) { showToast(t('loginToGitHub'), 'error'); return; }
         // Оптимистично: сразу показываем лайк, не дожидаясь сервера и не откатываем при ошибке
         heartBtn.disabled = true;
+        heartBtn.classList.add('active');
+        heartBtn.setAttribute('aria-pressed', 'true');
         heartBtn.style.pointerEvents = 'none';
-        heartBtn.style.background = 'linear-gradient(135deg, var(--accent-strong), #155f8c 60%, var(--accent-strong-2))';
+        heartBtn.style.background = 'linear-gradient(135deg, var(--accent-strong), #0f7f9e 60%, var(--accent-strong-2))';
         heartBtn.style.color = '#fff';
         heartBtn.style.opacity = '1';
         const countSpan = heartBtn.querySelector('.reaction-count');
@@ -311,9 +314,15 @@
         cachedList.push({ content: 'heart', user: { login: currentUser }, _pending: true });
         reactionsCache.set(issueNumber, cachedList);
         performAction('reactions', { issueNumber, content: 'heart' }, () => window.GithubAPI.addReaction(issueNumber, 'heart'))
-          .then(result => {
+          .then(async result => {
             if (result.queued) showToast(t('heartQueued'), 'info');
-            else showToast(t('heartAdded'), 'success');
+            else {
+              const list = reactionsCache.get(issueNumber) || cachedList;
+              const pending = list.find(r => r.content === 'heart' && r.user && r.user.login === currentUser && r._pending);
+              if (pending) pending._pending = false;
+              try { await cacheSet(`reactions_${issueNumber}`, list); } catch (e) { /* noop */ }
+              showToast(t('heartAdded'), 'success');
+            }
           })
           .catch(err => {
             // Не откатываем: лайк уже сохранён локально и попадёт в очередь
@@ -323,8 +332,6 @@
             showToast(t('loadError') + ': ' + err.message, 'error');
           });
       });
-    } else {
-      heartBtn.disabled = true;
     }
     btnsDiv.appendChild(heartBtn);
 
@@ -333,11 +340,12 @@
     const eyesSpan = createElement('span', 'reaction-static', {
       display: 'inline-flex', alignItems: 'center', gap: '4px',
       padding: '4px 10px', background: 'var(--bg-primary)', border: '1px solid var(--border)',
-      borderRadius: '30px', fontSize: '13px', color: 'var(--text-secondary)'
-    });
-    eyesSpan.innerHTML = sanitizeHtml(`<span class="reaction-emoji">👀</span><span class="reaction-count">${eyesCount || ''}</span>`);
+      borderRadius: '30px', fontSize: '13px', color: 'var(--text-secondary)', cursor: 'default'
+    }, { title: t('viewsLabel'), 'aria-label': `${t('viewsLabel')}: ${eyesCount}` });
+    eyesSpan.innerHTML = sanitizeHtml(`<span class="reaction-emoji" aria-hidden="true">👀</span><span class="reaction-count">${eyesCount || ''}</span>`);
     btnsDiv.appendChild(eyesSpan);
 
+    // 👀 — только автоматический счётчик просмотров для авторизованного пользователя.
     if (currentUser && !hasEyes && !fromPending && !isLocalPostId(issueNumber)) {
       const eyesKey = `eyes_${issueNumber}`;
       if (!sessionStorage.getItem(eyesKey)) {
@@ -348,8 +356,18 @@
           countSpan.textContent = current + 1;
         }
         performAction('reactions', { issueNumber, content: 'eyes' }, () => window.GithubAPI.addReaction(issueNumber, 'eyes'))
-          .then(result => {
+          .then(async result => {
             console.log(result.queued ? '[👀] Реакция поставлена в очередь' : '[👀] Реакция успешно добавлена');
+            if (!result.queued) {
+              const baseList = (reactionsCache.get(issueNumber) || []).slice();
+              baseList.push({ content: 'eyes', user: { login: currentUser } });
+              reactionsCache.set(issueNumber, baseList);
+              try { await cacheSet(`reactions_${issueNumber}`, baseList); } catch (e) { /* noop */ }
+            } else {
+              const baseList = (reactionsCache.get(issueNumber) || []).slice();
+              baseList.push({ content: 'eyes', user: { login: currentUser }, _pending: true });
+              reactionsCache.set(issueNumber, baseList);
+            }
           })
           .catch(err => console.warn('Ошибка при добавлении 👀:', err));
       }
@@ -740,7 +758,7 @@
       await loadComments(id, commentsContainer, refreshComments, abortSignal);
     }
 
-    if (currentUser && window.GithubAPI && !isLocal) {
+    if (window.GithubAPI && !isLocal) {
       try {
         if (abortSignal.aborted) return;
         const reactionsCacheKey = `reactions_${id}`;

@@ -194,8 +194,10 @@
         if (!html) return '';
         if (typeof window.DOMPurify === 'undefined' ||
             typeof window.DOMPurify.sanitize !== 'function') {
-            console.warn('[sanitizeHtml] DOMPurify не загружен — используется escape-fallback.');
-            return escapeHtmlFallback(html);
+            console.warn('[sanitizeHtml] DOMPurify не загружен — используется безопасный текстовый fallback.');
+            // Не показываем пользователю сырую HTML-разметку как текст:
+            // убираем теги и экранируем только безопасный текст.
+            return escapeHtmlFallback(String(html).replace(/<[^>]*>/g, ' '));
         }
         return window.DOMPurify.sanitize(String(html), {
             ADD_ATTR: ['target', 'rel', 'loading', 'referrerpolicy'],

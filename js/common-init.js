@@ -210,6 +210,7 @@
     // ============================================================
 
     const DOMPURIFY_CDNS = [
+        { src: 'js/vendor/purify.min.js' },
         { src: 'https://cdn.jsdelivr.net/npm/dompurify@3.4.16/dist/purify.min.js', crossOrigin: 'anonymous' },
         { src: 'https://unpkg.com/dompurify@3.4.16/dist/purify.min.js' }
     ];

@@ -38,7 +38,7 @@
 @media (max-width: 1080px) {
     .page { max-width: 100%; }
     .projects-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-    .projects-grid--featured { grid-template-columns: minmax(0, 1fr); }
+    .projects-grid--featured { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 860px; }
 }
 
 /* ==========================================================================
@@ -47,7 +47,7 @@
 
 @media (max-width: 900px) {
     .projects-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-    .projects-grid--featured { grid-template-columns: minmax(0, 1fr); }
+    .projects-grid--featured { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 100%; }
     .tools-container { max-width: 100%; }
     .video-grid { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
     .license-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
@@ -96,21 +96,11 @@
     .game-header .version-badge, .game-header .version-row .version-badge { padding: 3px 9px; font-size: 10px; }
     .social-icon { width: 30px; height: 30px; font-size: 14px; }
 
-    /* Featured карточка Starve Neon -> компактная вертикальная */
+    /* Компактные карточки главных проектов — как у инструментов */
     .projects-grid { gap: 12px; }
+    .projects-grid--featured { gap: 12px; }
     .projects-grid--featured > .project-card-link > .project-card { padding: 10px; }
-    .projects-grid--featured .project-card .image-wrapper {
-        width: 100%;
-        margin: 0 0 10px;
-        height: auto;
-        min-height: 0;
-        aspect-ratio: 16 / 9;
-        padding-bottom: 0;
-        border-radius: 10px;
-    }
-    .projects-grid--featured .project-card h3 { font-size: 19px; margin: 0 2px 6px; }
-    .projects-grid--featured .project-card p { font-size: 13.5px; margin: 0 2px 12px; }
-    .projects-grid--featured .project-card .button { width: 100%; padding: 10px 14px; font-size: 12.5px; }
+    .future-game-card .future-icon-wrap { transform: translate(-50%, -50%) scale(.9); }
 
     .tools-container { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
     .tools-container .project-card h3 { font-size: 13.5px; }
@@ -150,11 +140,11 @@
     .platform-plate-actions { gap: 5px; }
     .plate-btn { padding: 6px 10px; font-size: 10px; }
     #github-download-btn { width: 100%; min-width: 0; }
-    .download-card .version-row { gap: 6px; }
+    .download-card .version-row { gap: 4px; }
     .auth-modal-content { padding: 22px 18px; border-radius: 16px; }
     .auth-modal-title { font-size: 18px; }
     .auth-modal-btn { width: 100%; }
-    .version-select { width: 100%; max-width: 280px; }
+    .version-select { width: 100%; max-width: 340px; }
     .platform-btn { min-width: 44px; padding: 6px 5px 5px; }
     .platform-label { font-size: 8.5px; }
 
@@ -260,8 +250,15 @@
     .lang-dropdown-btn { padding: 5px 7px; font-size: 10px; }
 
     /* Сетки */
-    .projects-grid { grid-template-columns: 1fr; }
+    .projects-grid,
+    .projects-grid--featured { grid-template-columns: 1fr; }
     .tools-container { grid-template-columns: 1fr; max-width: 420px; }
+    .future-game-icon { width: 72px; height: 72px; }
+    .future-icon-heart { width: 26px; height: 26px; font-size: 10px; }
+    .future-tool-media { font-size: 36px; }
+    .itch-help-list { grid-template-columns: 1fr; }
+    .platform-plate { padding: 10px; }
+    .platform-plate-desc { font-size: 10.5px; }
     .video-grid { grid-template-columns: 1fr 1fr; gap: 8px; }
     .small-projects-container { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
     .small-projects-container > .video-preview { grid-column: 1 / -1; }

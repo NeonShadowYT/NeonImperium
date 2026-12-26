@@ -389,29 +389,35 @@
 
 .download-card .version-row {
     display: flex;
-    flex-direction: row;
+    flex-direction: column;
     flex-wrap: wrap;
     align-items: center;
     justify-content: center;
-    gap: 8px;
+    gap: 5px;
     width: 100%;
     margin: 0 auto 8px;
 }
 .version-select {
-    min-width: 180px;
+    width: min(100%, 340px);
+    min-width: 220px;
     max-width: 100%;
-    padding: 6px 12px;
-    border-radius: 10px;
-    background: rgba(6, 10, 20, .6);
-    border: 1px solid rgba(125, 160, 220, .18);
-    color: var(--text-primary);
+    padding: 9px 14px;
+    border-radius: 11px;
+    background: linear-gradient(160deg, rgba(19, 28, 51, .96), rgba(8, 12, 24, .98));
+    border: 1px solid rgba(56, 211, 232, .28);
+    color: #fff;
     font-family: var(--font-display);
-    font-size: 12px;
+    font-size: 12.5px;
     text-align: center;
     cursor: pointer;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05);
+    transition: border-color .2s, box-shadow .2s;
 }
-.version-select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
-.version-date { font-size: 10.5px; color: var(--text-muted); }
+.version-select:hover,
+.version-select:focus { border-color: rgba(56, 211, 232, .58); box-shadow: 0 0 0 3px rgba(56, 211, 232, .1); outline: none; }
+.version-select option,
+.version-select optgroup { background-color: #0b1120; color: #eef3ff; font-family: var(--font-family); }
+.version-date { order: 2; font-size: 11px; color: var(--text-secondary); }
 .download-variant-tabs { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; }
 .variant-tab {
     padding: 4px 12px;
@@ -1189,6 +1195,24 @@
 .modal-content, .modal-content-full {
     border-radius: 18px;
 }
+/* Модалки: почти непрозрачный фон, чтобы текст не смешивался со страницей */
+.modal, .modal-fullscreen { background: rgba(3, 6, 14, .88); }
+.modal .modal-content {
+    background: linear-gradient(160deg, #141d35 0%, #0b1120 100%);
+    border-color: rgba(125, 160, 220, .24);
+    box-shadow: 0 28px 70px -20px rgba(0, 0, 0, .95), inset 0 1px 0 rgba(255, 255, 255, .05);
+}
+.modal-fullscreen .modal-content-full {
+    background: linear-gradient(160deg, #121b31 0%, #090f1c 100%);
+    border-color: rgba(125, 160, 220, .24);
+    box-shadow: 0 30px 80px -24px rgba(0, 0, 0, .95), inset 0 1px 0 rgba(255, 255, 255, .05);
+}
+.modal-header { background: rgba(7, 11, 22, .96); }
+.custom-dialog {
+    background: linear-gradient(160deg, #151d34 0%, #0b1020 100%) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+}
 #feedback-section.content-auto,
 section[aria-label*="бновлен"]:not(.card),
 .updates-card { contain: layout style; }
@@ -1231,7 +1255,7 @@ section[aria-label*="бновлен"]:not(.card),
    Модальное окно входа (обновлённый вид 2.0)
    ========================================================================== */
 
-.auth-modal { background: rgba(3, 6, 14, .78); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+.auth-modal { background: rgba(3, 6, 14, .9); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
 .auth-modal-content {
     max-width: 460px;
     padding: 28px 26px;
@@ -1241,7 +1265,7 @@ section[aria-label*="бновлен"]:not(.card),
     background:
         radial-gradient(420px circle at 12% 0%, rgba(56, 211, 232, .14), transparent 60%),
         radial-gradient(360px circle at 100% 100%, rgba(139, 92, 246, .14), transparent 60%),
-        linear-gradient(160deg, #141c32, #0a0f1d);
+        linear-gradient(160deg, #151e37, #0b1020);
     box-shadow: 0 30px 80px -24px rgba(0, 0, 0, .95), inset 0 1px 0 rgba(255, 255, 255, .05);
 }
 .auth-modal-top-bar {
@@ -1817,3 +1841,130 @@ button::selection,
     color: #fff !important;
     background: rgba(56, 211, 232, .42);
 }
+
+/* ==========================================================================
+   Компактные интерактивные плашки площадок и карточки будущих игр
+   ========================================================================== */
+
+.project-card .future-game-media .future-game-icon {
+    position: static;
+    inset: auto;
+    width: 86px;
+    height: 86px;
+    object-fit: contain;
+    border-radius: 18px;
+    transition: transform .35s var(--ease-out);
+}
+.project-card .future-game-media .future-game-icon:hover { transform: none; }
+.future-game-card:hover .future-game-media .future-game-icon { transform: scale(1.05); }
+
+.platform-plate { cursor: pointer; transition: border-color .2s, transform .2s var(--ease-out), box-shadow .2s; }
+.platform-plate:hover { transform: translateY(-1px); border-color: rgba(125, 160, 220, .42); }
+.platform-plate--itch:hover { border-color: rgba(250, 92, 92, .74); }
+.platform-plate--gamejolt:hover { border-color: rgba(46, 204, 113, .65); }
+.platform-plate--telegram:hover { border-color: rgba(74, 168, 255, .65); }
+.plate-hit {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    border-radius: inherit;
+    text-decoration: none;
+}
+.plate-hit:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.platform-plate-actions {
+    position: relative;
+    z-index: 2;
+    margin-top: 7px;
+    pointer-events: none;
+}
+.platform-plate-actions a { pointer-events: auto; }
+
+.itch-help { margin-top: 8px; }
+.itch-help-title {
+    display: block;
+    margin-bottom: 5px;
+    font-family: var(--font-family);
+    font-size: 13px;
+    font-weight: 400;
+    letter-spacing: .02em;
+    color: #fff;
+}
+.itch-help-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px 7px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.itch-help-list li {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    padding: 5px 8px;
+    border-radius: 9px;
+    border: 1px solid rgba(255, 255, 255, .09);
+    background: rgba(255, 255, 255, .055);
+    font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    font-size: 11px;
+    line-height: 1.3;
+    color: #eef3ff;
+}
+.itch-help-list li i { flex: 0 0 auto; font-size: 10px; color: #ffd36b; }
+.itch-help-list li:last-child i { color: #ffb1c7; }
+.itch-need {
+    margin: 6px 0 0;
+    padding: 6px 8px;
+    border-left: 2px solid rgba(255, 184, 61, .55);
+    border-radius: 0 8px 8px 0;
+    background: rgba(255, 184, 61, .07);
+    font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    font-size: 10.5px;
+    line-height: 1.4;
+    color: #d6deec;
+}
+.itch-need strong {
+    display: block;
+    margin-bottom: 1px;
+    font-family: var(--font-family);
+    font-size: 11px;
+    font-weight: 400;
+    letter-spacing: .02em;
+    color: #ffd9a1;
+}
+.platform-plate--gamejolt .platform-plate-desc,
+.platform-plate--telegram .platform-plate-desc {
+    margin-top: 5px;
+    font-size: 11px;
+    line-height: 1.4;
+    color: #d6deec;
+}
+.platform-row .platform-plate-actions { margin-top: 6px; }
+
+/* Карточки отзывов в одном ритме с карточками обновлений */
+.feedback-card .image-wrapper.feedback-card-cover {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    aspect-ratio: 16 / 9;
+    height: auto;
+    padding-bottom: 0;
+    background:
+        radial-gradient(220px circle at 50% 50%, rgba(56, 211, 232, .13), transparent 72%),
+        linear-gradient(160deg, #0e162b, #080c17);
+}
+.feedback-card-emoji { font-size: 46px; line-height: 1; filter: drop-shadow(0 8px 16px rgba(0, 0, 0, .55)); }
+.feedback-card .news-preview { margin-bottom: 8px; }
+.feedback-card-footer {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    margin-top: auto;
+    padding-top: 6px;
+    font-size: 11px;
+    line-height: 1.35;
+    color: var(--text-secondary);
+}
+.feedback-card-footer i { color: var(--accent); }

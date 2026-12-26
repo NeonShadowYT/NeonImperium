@@ -70,6 +70,7 @@
     <link rel="stylesheet" href="css/theme-responsive.css">
     <link rel="stylesheet" href="css/fontawesome/all.min.css">
 
+    <script src="js/vendor/purify.min.js" defer></script>
     <script src="js/config.js" defer></script>
     <script src="js/core/cache-crypto.js" defer></script>
     <script src="js/core/token-store.js" defer></script>
@@ -140,7 +141,7 @@
                 </h2>
                 <p class="text-secondary" data-lang="mainProjectsDesc">Игры с приоритетом разработки</p>
                 <div class="projects-grid projects-grid--featured">
-                    <a href="starve-neon.html" class="project-card-link" aria-label="Открыть страницу Starve Neon">
+                    <a href="starve-neon.html" class="project-card-link tilt-card" aria-label="Открыть страницу Starve Neon">
                         <div class="project-card">
                             <div class="image-wrapper">
                                 <img src="images/starve-neon-preview2.webp" alt="Starve Neon" class="project-image" loading="lazy" data-fallback="images/default-news.webp">
@@ -148,6 +149,22 @@
                             <h3>Starve Neon</h3>
                             <p class="text-secondary" data-lang="starveDesc">💀 F***ING RUST + TARKOV (STARVE 2 3D)</p>
                             <span class="button" data-lang="detailsBtn">Подробнее</span>
+                        </div>
+                    </a>
+                    <a href="https://neon-shadow.itch.io/" target="_blank" rel="noopener noreferrer" class="project-card-link tilt-card future-game-card" aria-label="Neon Shadow на itch.io">
+                        <div class="project-card">
+                            <div class="image-wrapper future-game-media">
+                                <span class="future-icon-wrap">
+                                    <img src="images/starve-neon-icon.webp" alt="Starve Neon" class="future-game-icon" loading="lazy" data-fallback="images/default-news.webp">
+                                    <span class="future-icon-heart" aria-hidden="true"><i class="fas fa-heart"></i></span>
+                                </span>
+                            </div>
+                            <h3 data-lang="futureGamesTitle">Новые игры</h3>
+                            <p class="text-secondary" data-lang="futureGamesDesc">Спасибо, что играешь! С твоей поддержкой в будущем могут выйти новые игры. Всё делает один разработчик — Neon Shadow.</p>
+                            <span class="button">
+                                <i class="fab fa-itch-io" aria-hidden="true"></i>
+                                <span data-lang="futureGamesBtn">Neon Shadow на itch.io</span>
+                            </span>
                         </div>
                     </a>
                 </div>
@@ -205,6 +222,45 @@
                             </span>
                         </div>
                     </a>
+                    <div class="project-card-link tilt-card disabled future-tool" aria-disabled="true">
+                        <div class="project-card">
+                            <div class="image-wrapper future-tool-media">
+                                <i class="fab fa-discord" aria-hidden="true"></i>
+                            </div>
+                            <h3 data-lang="toolDiscordTitle">Discord</h3>
+                            <p class="text-secondary" data-lang="toolDiscordDesc">Лёгкий шустрый инструмент: показывает, что игроки играют в твою игру.</p>
+                            <span class="button" aria-disabled="true">
+                                <i class="fas fa-hourglass-half" aria-hidden="true"></i>
+                                <span data-lang="comingSoon">Скоро</span>
+                            </span>
+                        </div>
+                    </div>
+                    <div class="project-card-link tilt-card disabled future-tool" aria-disabled="true">
+                        <div class="project-card">
+                            <div class="image-wrapper future-tool-media">
+                                <i class="fas fa-gamepad" aria-hidden="true"></i>
+                            </div>
+                            <h3 data-lang="toolGameJoltTitle">GameJolt</h3>
+                            <p class="text-secondary" data-lang="toolGameJoltDesc">Лёгкая шустрая версия официального SDK: локальное кеширование и мгновенные ответы.</p>
+                            <span class="button" aria-disabled="true">
+                                <i class="fas fa-hourglass-half" aria-hidden="true"></i>
+                                <span data-lang="comingSoon">Скоро</span>
+                            </span>
+                        </div>
+                    </div>
+                    <div class="project-card-link tilt-card disabled future-tool" aria-disabled="true">
+                        <div class="project-card">
+                            <div class="image-wrapper future-tool-media">
+                                <i class="fas fa-language" aria-hidden="true"></i>
+                            </div>
+                            <h3 data-lang="toolLocalizationTitle">Локализация</h3>
+                            <p class="text-secondary" data-lang="toolLocalizationDesc">Лёгкие переводы для всей игры в одном TXT-файле.</p>
+                            <span class="button" aria-disabled="true">
+                                <i class="fas fa-hourglass-half" aria-hidden="true"></i>
+                                <span data-lang="comingSoon">Скоро</span>
+                            </span>
+                        </div>
+                    </div>
                 </div>
             </section>
 

@@ -40,10 +40,10 @@
 
     // ---- Имена кэшей Service Worker ----
     SW_CACHE_NAMES: {
-      STATIC: 'static-v12',
-      DYNAMIC: 'dynamic-v12',
-      IMAGES: 'images-v12',
-      API: 'github-api-v12',
+      STATIC: 'static-v13',
+      DYNAMIC: 'dynamic-v13',
+      IMAGES: 'images-v13',
+      API: 'github-api-v13',
       RSS: 'rss-v6'
     },
 

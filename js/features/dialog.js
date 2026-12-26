@@ -37,9 +37,7 @@
         animation: dialogFadeIn 0.2s cubic-bezier(0.2, 0.9, 0.4, 1);
       }
       .custom-dialog {
-        background: var(--glass-bg, rgba(30, 30, 48, 0.85));
-        backdrop-filter: blur(16px);
-        -webkit-backdrop-filter: blur(16px);
+        background: linear-gradient(160deg, #151d34 0%, #0b1020 100%);
         border: 1px solid var(--glass-border, rgba(61, 158, 179, 0.15));
         border-radius: var(--radius-lg, 24px);
         box-shadow: var(--shadow, 0 12px 28px rgba(0,0,0,0.8));

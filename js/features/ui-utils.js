@@ -34,9 +34,7 @@
         const { onClose, size = 'full', closeButton = true } = options;
         document.querySelectorAll('.modal-fullscreen, .modal').forEach(m => m.remove());
 
-        const modal = createElement('div', size === 'full' ? 'modal modal-fullscreen' : 'modal', {
-            backgroundColor: 'rgba(0,0,0,0.7)'
-        }, { role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'modal-header-title' });
+        const modal = createElement('div', size === 'full' ? 'modal modal-fullscreen' : 'modal', {}, { role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'modal-header-title' });
 
         const contentClass = size === 'full' ? 'modal-content modal-content-full' : 'modal-content';
         const headerHtml = `

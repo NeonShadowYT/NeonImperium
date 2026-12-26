@@ -29,7 +29,8 @@ function initTiltEffect() {
             card.classList.contains('consumption-card') ||
             card.classList.contains('download-card') ||
             card.classList.contains('features-extra') ||
-            card.closest('.projects-grid--featured')) return;
+            card.classList.contains('disabled') ||
+            card.classList.contains('future-tool')) return;
 
         // ГЛАВНОЕ: если внутри есть .project-card (типичная структура
         // <a class="project-card-link tilt-card"><div class="project-card">...),
@@ -39,7 +40,7 @@ function initTiltEffect() {
         const innerCard = card.querySelector(':scope > .project-card');
         const tiltTarget = innerCard || card;
 
-        const img = card.querySelector('.project-image, .video-thumbnail, .game-icon, .feature-icon');
+        const img = card.querySelector('.project-image, .future-game-icon, .video-thumbnail, .game-icon, .feature-icon');
         const isProfile = card.closest('.profile-card') || card.classList.contains('profile-card');
 
         const handleMove = throttleAnimation((e) => {
