@@ -15,16 +15,16 @@
 //   — Non-http(s) запросы пропускаются.
 //   — Opaque не кешируется для CSS/JS — нельзя проверить SRI-целостность.
 
-importScripts('js/config.js');
+importScripts('js/config.js?v=11');
 
 const NC = (typeof self !== 'undefined' && self.NeonConfig) || {};
 
 const SW_CACHE_NAMES = NC.SW_CACHE_NAMES || {
-    STATIC: 'static-v10',
-    DYNAMIC: 'dynamic-v10',
-    IMAGES: 'images-v10',
-    API: 'api-v10',
-    RSS: 'rss-v4'
+    STATIC: 'static-v11',
+    DYNAMIC: 'dynamic-v11',
+    IMAGES: 'images-v11',
+    API: 'github-api-v11',
+    RSS: 'rss-v5'
 };
 
 const SW_CACHE_MAX_AGE = NC.SW_CACHE_MAX_AGE || {
@@ -51,6 +51,22 @@ const BACKGROUND_FETCH_TIMEOUT = 5000;
 
 const PRECACHE_URLS = [
     'style.css',
+    'css/variables.css',
+    'css/base.css',
+    'css/typography.css',
+    'css/buttons.css',
+    'css/navigation.css',
+    'css/cards.css',
+    'css/layout.css',
+    'css/responsive.css',
+    'css/feedback.css',
+    'css/auth.css',
+    'css/animations.css',
+    'css/social-badges.css',
+    'css/video-preview-unified.css',
+    'css/theme.css',
+    'css/theme-pages.css',
+    'css/theme-responsive.css',
     'js/config.js',
     'js/core/cache-crypto.js',
     'js/core/dom-utils.js',

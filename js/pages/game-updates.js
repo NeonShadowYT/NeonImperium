@@ -170,36 +170,38 @@
         const title = createElement('h3');
         title.textContent = safe.title;
 
-        const meta = createElement('p', 'text-secondary', { fontSize: '12px' });
+        const meta = createElement('p', 'text-secondary news-meta');
         const icon = getAuthorIcon(safe.type);
         meta.innerHTML = sanitizeHtml(
             `<i class="${icon}"></i> ${escapeHtml(safe.author)} <i class="fas fa-calendar-alt"></i> ${date.toLocaleDateString()}`
         );
 
-        const summary = extractSummary(safe.body || '') || stripHtml(safe.body || '').substring(0, 120);
-        const preview = createElement('p', 'text-secondary', {
-            fontSize: '13px', overflow: 'hidden', display: '-webkit-box',
-            WebkitLineClamp: '2', WebkitBoxOrient: 'vertical'
-        });
-        preview.textContent = summary;
-
-        inner.append(imgW, title, meta, preview);
+        let summary = String(extractSummary(safe.body || '') || stripHtml(safe.body || '').substring(0, 140));
+        summary = summary.replace(/<!--[\s\S]*?-->/g, ' ').replace(/```[\s\S]*?```/g, ' ')
+            .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+            .replace(/<[^>]+>/g, ' ').replace(/&(?:nbsp|amp|lt|gt|quot|#\d+);/gi, ' ')
+            .replace(/(^|\s)#{1,6}\s+/g, '$1').replace(/(^|\s)>\s+/g, '$1')
+            .replace(/(^|\s)(?:[-*+]|\d+\.)\s+/g, '$1')
+            .replace(/Full Changelog:\s*/gi, ' ').replace(/https?:\/\/\S+/g, ' ')
+            .replace(/[*_~`]{1,3}/g, '').replace(/\s+/g, ' ').replace(/\s+([.,;:!?])/g, '$1').trim()
+            .replace(/[\s:–—-]+$/, '');
+        if (summary.length > 190) summary = summary.slice(0, 187).replace(/\s+\S*$/, '') + '…';
+        inner.append(imgW, title, meta);
+        if (summary) {
+            const preview = createElement('p', 'text-secondary news-preview');
+            preview.textContent = summary;
+            inner.appendChild(preview);
+        }
 
         if (safe.type === 'itch-post' && safe.itchLink) {
-            const a = createElement('a', 'button small', {
-                marginTop: '8px', display: 'inline-flex', alignItems: 'center',
-                justifyContent: 'center', gap: '6px', width: '100%'
-            }, { href: safe.itchLink, target: '_blank', rel: 'noopener noreferrer' });
+            const a = createElement('a', 'button small news-action', {}, { href: safe.itchLink, target: '_blank', rel: 'noopener noreferrer' });
             a.innerHTML = sanitizeHtml(`<i class="fab fa-itch-io"></i> <span>${t('readMore')}</span>`);
             a.addEventListener('click', (e) => e.stopPropagation());
             inner.appendChild(a);
         }
 
         if ((safe.type === 'yt-video' || safe.type === 'video') && safe.videoId) {
-            const a = createElement('a', 'button small', {
-                marginTop: '8px', display: 'inline-flex', alignItems: 'center',
-                justifyContent: 'center', gap: '6px', width: '100%'
-            }, { href: `https://www.youtube.com/watch?v=${safe.videoId}`, target: '_blank', rel: 'noopener noreferrer' });
+            const a = createElement('a', 'button small news-action', {}, { href: `https://www.youtube.com/watch?v=${safe.videoId}`, target: '_blank', rel: 'noopener noreferrer' });
             a.innerHTML = sanitizeHtml(`<i class="fab fa-youtube"></i> <span>${t('watch')}</span>`);
             a.addEventListener('click', (e) => e.stopPropagation());
             inner.appendChild(a);
@@ -264,14 +266,11 @@
         let header = parent.querySelector('.updates-header');
 
         if (!header) {
-            header = createElement('div', 'updates-header', {
-                display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                marginBottom: '20px'
-            });
+            header = createElement('div', 'updates-header');
             header.innerHTML = sanitizeHtml(
-                `<div style="display:flex;align-items:center;gap:8px;">` +
-                `<i class="fas fa-clock-rotate-left" style="font-size:24px;color:var(--accent);"></i>` +
-                `<h2 style="margin:0;" data-lang="updatesTitle">${t('updatesTitle')}</h2></div>`
+                `<div>` +
+                `<i class="fas fa-clock-rotate-left" aria-hidden="true"></i>` +
+                `<h2 data-lang="updatesTitle">${t('updatesTitle')}</h2></div>`
             );
             parent.insertBefore(header, container);
         }
@@ -279,7 +278,7 @@
         if (posts.length === 0) {
             if (replace) {
                 container.innerHTML = sanitizeHtml(
-                    `<p class="text-secondary" data-lang="noUpdates" style="padding:12px 0;">${t('noUpdates')}</p>`
+                    `<p class="text-secondary" data-lang="noUpdates">${t('noUpdates')}</p>`
                 );
             }
             return;

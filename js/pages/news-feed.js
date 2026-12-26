@@ -430,13 +430,10 @@
         if (!container) return;
         let header = container.parentNode?.querySelector('.news-header');
         if (!header) {
-            header = createElement('div', 'news-header', {
-                display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                marginBottom: '20px', flexWrap: 'wrap', gap: '15px'
-            });
+            header = createElement('div', 'news-header');
             const titleDiv = createElement('div');
             titleDiv.innerHTML = sanitizeHtml(`
-                <h2><i class="fas fa-newspaper" style="color: var(--accent); margin-right: 8px;"></i>
+                <h2><i class="fas fa-newspaper" aria-hidden="true"></i>
                 <span data-lang="newsTitle">${t('newsTitle')}</span></h2>
                 <p class="text-secondary" data-lang="newsDesc">${t('newsDesc')}</p>
             `);
@@ -511,6 +508,28 @@
         }
     }
 
+    // Очищает markdown/HTML-мусор из текста предпросмотра новости
+    function cleanPreviewText(raw) {
+        if (!raw) return '';
+        let text = String(raw);
+        text = text.replace(/<!--[\s\S]*?-->/g, ' ');
+        text = text.replace(/```[\s\S]*?```/g, ' ');
+        text = text.replace(/!\[[^\]]*\]\([^)]*\)/g, ' ');
+        text = text.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
+        text = text.replace(/<[^>]+>/g, ' ');
+        text = text.replace(/&(?:nbsp|amp|lt|gt|quot|#\d+);/gi, ' ');
+        text = text.replace(/(^|\s)#{1,6}\s+/g, '$1');
+        text = text.replace(/(^|\s)>\s+/g, '$1');
+        text = text.replace(/(^|\s)(?:[-*+]|\d+\.)\s+/g, '$1');
+        text = text.replace(/Full Changelog:\s*/gi, ' ');
+        text = text.replace(/https?:\/\/\S+/g, ' ');
+        text = text.replace(/[*_~`]{1,3}/g, '');
+        text = text.replace(/\s+/g, ' ').replace(/\s+([.,;:!?])/g, '$1').trim();
+        text = text.replace(/[\s:–—-]+$/, '');
+        if (text.length > 190) text = text.slice(0, 187).replace(/\s+\S*$/, '') + '…';
+        return text;
+    }
+
     function createNewsCard(item) {
         const safe = normalizeItem(item);
         const cardWrapper = createElement('div', 'project-card-link card-interactive tilt-card');
@@ -529,7 +548,7 @@
         title.textContent = safe.title;
         card.appendChild(title);
 
-        const meta = createElement('p', 'text-secondary', { fontSize: '12px' });
+        const meta = createElement('p', 'text-secondary news-meta');
         const icon = getAuthorIcon(safe.type);
         meta.innerHTML = sanitizeHtml(
             `<i class="${icon}"></i> ${escapeHtml(safe.author)} <i class="fas fa-calendar-alt"></i> ${safe.date.toLocaleDateString()}`
@@ -543,41 +562,31 @@
         card.appendChild(meta);
 
         if ((safe.type === 'post' || safe.type === 'release' || safe.type === 'itch-post') && safe.body) {
-            const summary = window.GithubCore.extractSummary(safe.body)
-                || safe.body.replace(/\n/g, ' ').substring(0, 120);
-            const preview = createElement('p', 'text-secondary', {
-                fontSize: '13px', overflow: 'hidden', display: '-webkit-box',
-                WebkitLineClamp: '2', WebkitBoxOrient: 'vertical'
-            });
-            preview.textContent = summary;
-            card.appendChild(preview);
+            const summary = cleanPreviewText(window.GithubCore.extractSummary(safe.body))
+                || cleanPreviewText(safe.body).substring(0, 150);
+            if (summary) {
+                const preview = createElement('p', 'text-secondary news-preview');
+                preview.textContent = summary;
+                card.appendChild(preview);
+            }
         }
 
         if (safe.type === 'video' && safe.id) {
-            const a = createElement('a', 'button small', {
-                marginTop: '8px', display: 'inline-flex', alignItems: 'center',
-                justifyContent: 'center', gap: '6px', width: '100%'
-            }, { href: `https://www.youtube.com/watch?v=${safe.id}`, target: '_blank', rel: 'noopener noreferrer' });
+            const a = createElement('a', 'button small news-action', {}, { href: `https://www.youtube.com/watch?v=${safe.id}`, target: '_blank', rel: 'noopener noreferrer' });
             a.innerHTML = sanitizeHtml(`<i class="fab fa-youtube"></i> <span>${t('watch')}</span>`);
             a.addEventListener('click', (e) => e.stopPropagation());
             card.appendChild(a);
         }
 
         if (safe.type === 'release' && safe.releaseUrl) {
-            const a = createElement('a', 'button small', {
-                marginTop: '8px', display: 'inline-flex', alignItems: 'center',
-                justifyContent: 'center', gap: '6px', width: '100%'
-            }, { href: safe.releaseUrl, target: '_blank', rel: 'noopener noreferrer' });
+            const a = createElement('a', 'button small news-action', {}, { href: safe.releaseUrl, target: '_blank', rel: 'noopener noreferrer' });
             a.innerHTML = sanitizeHtml(`<i class="fab fa-github"></i> <span>${t('openRelease')}</span>`);
             a.addEventListener('click', (e) => e.stopPropagation());
             card.appendChild(a);
         }
 
         if (safe.type === 'itch-post' && safe.itchLink) {
-            const a = createElement('a', 'button small', {
-                marginTop: '8px', display: 'inline-flex', alignItems: 'center',
-                justifyContent: 'center', gap: '6px', width: '100%'
-            }, { href: safe.itchLink, target: '_blank', rel: 'noopener noreferrer' });
+            const a = createElement('a', 'button small news-action', {}, { href: safe.itchLink, target: '_blank', rel: 'noopener noreferrer' });
             a.innerHTML = sanitizeHtml(`<i class="fab fa-itch-io"></i> <span>${t('readMore')}</span>`);
             a.addEventListener('click', (e) => e.stopPropagation());
             card.appendChild(a);

@@ -25,9 +25,8 @@
     <!-- 6. Иконки и PWA -->
     <link rel="icon" href="images/logo-neon-imperium.webp" type="image/webp">
     <link rel="apple-touch-icon" href="images/logo-neon-imperium.webp">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="manifest" href="manifest.json">
-    <meta name="theme-color" content="#1e1e30">
+    <meta name="theme-color" content="#06080f">
     <title data-lang="siteTitle">Neon Imperium</title>
     <meta name="description" content="Neon Imperium - портал игр: Starve Neon. Скачивайте игры, смотрите новости, делитесь идеями и багрепортами.">
     <meta name="keywords" content="Neon Imperium, Starve Neon, игры, портал, скачать, новости">
@@ -66,6 +65,9 @@
     <link rel="stylesheet" href="css/animations.css">
     <link rel="stylesheet" href="style.css">
     <link rel="stylesheet" href="css/video-preview-unified.css">
+    <link rel="stylesheet" href="css/theme.css">
+    <link rel="stylesheet" href="css/theme-pages.css">
+    <link rel="stylesheet" href="css/theme-responsive.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" referrerpolicy="no-referrer">
 
     <script src="js/config.js" defer></script>
@@ -137,7 +139,7 @@
                     <span data-lang="mainProjectsTitle">Главные проекты</span>
                 </h2>
                 <p class="text-secondary" data-lang="mainProjectsDesc">Игры с приоритетом разработки</p>
-                <div class="projects-grid">
+                <div class="projects-grid projects-grid--featured">
                     <a href="starve-neon.html" class="project-card-link tilt-card" aria-label="Открыть страницу Starve Neon">
                         <div class="project-card">
                             <div class="image-wrapper">
@@ -219,8 +221,8 @@
             </section>
         </main>
 
-        <footer class="license-footer" role="contentinfo" style="margin-top: 24px;">
-            <p style="text-align:center; color: var(--text-secondary); font-size: 13px;">
+        <footer class="license-footer" role="contentinfo">
+            <p>
                 &copy; 2024–2026 Neon Imperium ·
                 <a href="license.html" data-lang="licenseLink">лицензионное соглашение</a>
             </p>

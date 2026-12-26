@@ -1,0 +1,320 @@
+/* ==========================================================================
+   Neon Imperium — Theme 2.0 — part 3: адаптивность и анимации
+   ========================================================================== */
+
+/* ==========================================================================
+   Появление секций при прокрутке (progressive enhancement)
+   ========================================================================== */
+
+@supports (animation-timeline: view()) {
+    @media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
+        main > .card,
+        main > .row > .card,
+        #game-updates .project-card-link,
+        #news-feed .project-card-link {
+            animation: niRevealUp linear both;
+            animation-timeline: view();
+            animation-range: entry 0% entry 55%;
+            animation-delay: 0s;
+        }
+        @keyframes niRevealUp {
+            from { opacity: 0; transform: translateY(22px) scale(.985); }
+            to { opacity: 1; transform: none; }
+        }
+    }
+}
+
+/* Плавное «дыхание» hero-подсветки */
+@keyframes heroGlow {
+    0%, 100% { opacity: .85; }
+    50% { opacity: 1; }
+}
+.card.header-card.game-header::before { animation: heroGlow 7s ease-in-out infinite; }
+
+/* ==========================================================================
+   Адаптив: ≤ 1080px
+   ========================================================================== */
+
+@media (max-width: 1080px) {
+    .page { max-width: 100%; }
+    .projects-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .projects-grid--featured { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ==========================================================================
+   Адаптив: ≤ 900px
+   ========================================================================== */
+
+@media (max-width: 900px) {
+    .projects-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .projects-grid--featured { grid-template-columns: minmax(0, 1fr); }
+    .tools-container { max-width: 100%; }
+    .video-grid { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+    .license-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .license-summary-card { padding: 14px 13px 12px; }
+
+    .small-projects-container { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .small-projects-container > .video-preview { grid-column: 1 / -1; }
+
+    .desc-block .desc-text { width: 58%; padding: 18px 18px 18px 20px; }
+    .desc-block.image-left .desc-text { margin-left: 42%; width: 58%; padding: 18px 20px 18px 18px; }
+    .desc-block .desc-image { width: 46%; }
+}
+
+/* ==========================================================================
+   Адаптив: ≤ 760px
+   ========================================================================== */
+
+@media (max-width: 760px) {
+    html { scroll-padding-top: 66px; }
+    body { padding: 10px 10px 24px; }
+    body::before { display: none; }
+
+    .nav-bar { top: 6px; margin-bottom: 12px; padding: 4px 5px; gap: 4px; }
+    .nav-link { padding: 7px 10px; font-size: 11.5px; }
+    .nav-profile { padding: 5px 6px; font-size: 11px; }
+    .nav-profile-chevron { display: none; }
+    .lang-dropdown-btn { min-height: 30px; padding: 5px 8px; font-size: 10.5px; }
+    .profile-dropdown { min-width: 170px; max-width: 82vw; right: 0; }
+
+    .card { padding: 14px; margin-bottom: 12px; border-radius: 16px; }
+    main > .card > h2, .news-header h2, .feedback-header h2 { font-size: 16.5px; gap: 8px; }
+    main > .card > h2 > i:first-child, .news-header h2 > i:first-child {
+        width: 28px; height: 28px; font-size: 12.5px; border-radius: 9px;
+    }
+    .updates-header h2 { font-size: 16.5px; }
+    .updates-header i.fa-clock-rotate-left { width: 28px; height: 28px; font-size: 12.5px !important; border-radius: 9px; }
+
+    /* Hero */
+    :root { --header-h: clamp(190px, 34vw, 250px); }
+    .card.header-card.game-header { border-radius: 16px; margin-bottom: 12px; min-height: 190px; }
+    .game-header .header-overlay { padding: 10px; }
+    .game-header .header-content { gap: 10px; padding: 8px 14px 8px 8px; border-radius: 18px; }
+    .game-header .game-icon-circle { width: 54px; height: 54px; border-radius: 14px; }
+    .game-header .game-icon { width: 40px; height: 40px; max-width: 40px; max-height: 40px; }
+    .game-header .header-text .game-title { font-size: clamp(1.25rem, 5.2vw, 1.7rem); margin-bottom: 4px; }
+    .game-header .version-badge, .game-header .version-row .version-badge { padding: 3px 9px; font-size: 10px; }
+    .social-icon { width: 30px; height: 30px; font-size: 14px; }
+
+    /* Featured карточка Starve Neon -> вертикальная */
+    .projects-grid { gap: 12px; }
+    .projects-grid--featured > .project-card-link > .project-card {
+        display: flex;
+        flex-direction: column;
+        padding: 10px;
+    }
+    .projects-grid--featured .project-card .image-wrapper {
+        width: calc(100% + 20px);
+        margin: -10px -10px 10px;
+        height: auto;
+        min-height: 0;
+        padding-bottom: 56.25%;
+        border-radius: 0;
+    }
+    .projects-grid--featured .project-card h3 { font-size: 19px; margin: 0 2px 6px; }
+    .projects-grid--featured .project-card p { font-size: 13.5px; margin: 0 2px 12px; }
+    .projects-grid--featured .project-card .button { width: 100%; padding: 10px 14px; font-size: 12.5px; }
+
+    .tools-container { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .tools-container .project-card h3 { font-size: 13.5px; }
+    .tools-container .project-card p { font-size: 12px; }
+
+    /* Трейлер + разработчик */
+    .row { gap: 12px; }
+    .developer-card, .trailer-card { min-height: 0; }
+    .developer-info { flex-direction: row; text-align: left; gap: 12px; padding: 6px 2px 2px; }
+    .developer-details { align-items: flex-start; }
+    .developer-actions { justify-content: flex-start; }
+    .avatar-wrapper.large { width: 64px; height: 64px; }
+
+    /* Загрузка */
+    .download-card { padding: 14px; border-radius: 16px; }
+    .download-sections { grid-template-columns: 1fr; gap: 10px; max-width: 460px; }
+    .download-subsection { padding: 12px; }
+    .store-buttons .download-button, .cloud-buttons .download-button {
+        flex: 1 1 calc(50% - 4px);
+        min-width: 0;
+        width: auto;
+        padding: 9px 10px;
+        font-size: 12px;
+    }
+    .download-card > .download-buttons .download-button { width: 100%; min-width: 0; }
+    #github-download-btn { width: 100%; min-width: 0; }
+    .download-card .version-row { gap: 6px; }
+    .version-select { width: 100%; max-width: 280px; }
+    .platform-btn { min-width: 44px; padding: 6px 5px 5px; }
+    .platform-label { font-size: 8.5px; }
+
+    /* Требования */
+    .requirements-grid { grid-template-columns: 1fr; gap: 10px; }
+    .req-item { padding: 12px 12px 10px; }
+    .consumption-card { padding: 12px; }
+    .consumption-table td { padding: 7px 4px; font-size: 12px; }
+    .consumption-table td:first-child { width: 34%; }
+
+    /* Описание Starve Neon — вертикальный формат */
+    .starve-description { gap: 12px; }
+    .desc-block {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        border-radius: 16px;
+        border-left-width: 1px;
+    }
+    .desc-block.no-image { border-left-width: 3px; }
+    .desc-block .desc-image,
+    .desc-block.image-right .desc-image,
+    .desc-block.image-left .desc-image {
+        position: relative;
+        top: auto;
+        bottom: auto;
+        left: auto;
+        right: auto;
+        order: -1;
+        width: 100%;
+        height: auto;
+        aspect-ratio: 16 / 7;
+        border-radius: 0;
+        box-shadow: none;
+    }
+    .desc-block .desc-image video, .desc-block .desc-image img { transform: none; }
+    .desc-block .desc-image::after,
+    .desc-block.image-right .desc-image::after,
+    .desc-block.image-left .desc-image::after {
+        background: linear-gradient(to top, rgba(9, 13, 25, .96) 0%, rgba(9, 13, 25, .35) 34%, transparent 62%);
+    }
+    .desc-block .desc-text,
+    .desc-block.image-left .desc-text,
+    .desc-block.no-image .desc-text {
+        width: 100%;
+        max-width: none;
+        margin: 0;
+        padding: 14px 14px 16px;
+    }
+    .desc-block .desc-image + .desc-text { margin-top: -18px; z-index: 3; }
+    .desc-block .desc-text h3 { font-size: 15px; margin-bottom: 8px; gap: 7px; }
+    .desc-block .desc-text p { font-size: 13.5px; line-height: 1.62; margin: 7px 0; }
+    .desc-block .desc-text .quote { padding: 10px 30px 10px 14px; font-size: 13px; margin-top: 10px; }
+    .desc-block .desc-text .quote::after { font-size: 50px; right: 6px; }
+    .desc-block.block-follow .desc-text { padding: 20px 14px 18px; }
+    .desc-block .desc-text .footer-credit { margin-top: 14px; padding-top: 13px; }
+
+    /* Обратная связь, обновления, видео */
+    .feedback-tabs { border-radius: 14px; width: 100%; justify-content: center; }
+    .feedback-tab { flex: 1 1 auto; padding: 7px 10px; font-size: 11px; text-align: center; }
+
+    /* Лицензия */
+    .license-hero { padding: 26px 16px 22px; border-radius: 18px; margin-bottom: 12px; }
+    .license-hero .sub { font-size: 13px; }
+    .license-grid { grid-template-columns: 1fr; gap: 10px; margin-bottom: 12px; }
+    .license-summary-card { display: flex; align-items: flex-start; gap: 14px; padding: 13px 14px; }
+    .license-summary-card .card-header { margin: 2px 0 0; min-width: 42%; }
+    .license-summary-card ul { gap: 4px; }
+    .license-full { padding: 16px 14px; border-radius: 16px; }
+    .license-full .license-text { padding: 14px; font-size: 11.5px; max-height: 320px; }
+
+    /* 404 */
+    .page-404-wrapper { min-height: min(74vh, 560px); border-radius: 18px; }
+    .not-found-card { padding: 28px 16px 24px !important; border-radius: 18px; }
+    .not-found-desc { font-size: 14px !important; }
+
+    /* Мелкие карточки */
+    .feature-item { padding: 14px; }
+    .developer-actions .button.small { padding: 6px 10px; font-size: 10.5px; }
+    .license-footer { padding: 14px 6px 4px; }
+}
+
+/* ==========================================================================
+   Адаптив: ≤ 560px
+   ========================================================================== */
+
+@media (max-width: 560px) {
+    body { padding: 8px 8px 22px; }
+    .card { padding: 12px; margin-bottom: 10px; border-radius: 14px; }
+    main > .card > h2, .news-header h2, .feedback-header h2 { font-size: 15.5px; }
+
+    /* В шапке — компактная плашка по центру */
+    .game-header .header-overlay { align-items: flex-end; padding: 8px; }
+    .game-header .header-content { width: auto; max-width: 100%; padding: 7px 12px 7px 7px; border-radius: 16px; gap: 9px; }
+    .game-header .game-icon-circle { width: 46px; height: 46px; border-radius: 12px; }
+    .game-header .game-icon { width: 34px; height: 34px; max-width: 34px; max-height: 34px; }
+    .game-header .header-text .game-title { font-size: clamp(1.1rem, 5.4vw, 1.45rem); }
+    .game-header .version-row { gap: 6px; }
+    .game-header .version-badge, .game-header .version-row .version-badge { font-size: 9.5px; padding: 3px 8px; }
+
+    .nav-link { font-size: 11px; padding: 7px 9px; }
+    .nav-profile-login { max-width: 74px; }
+    .lang-dropdown-btn { padding: 5px 7px; font-size: 10px; }
+
+    /* Сетки */
+    .projects-grid { grid-template-columns: 1fr; }
+    .tools-container { grid-template-columns: 1fr; max-width: 420px; }
+    .video-grid { grid-template-columns: 1fr 1fr; gap: 8px; }
+    .small-projects-container { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    .small-projects-container > .video-preview { grid-column: 1 / -1; }
+    .square-card { padding: 6px; border-radius: 12px; }
+    .square-card .image-wrapper { width: calc(100% + 12px); margin: -6px -6px 6px; }
+    .square-card h3 { font-size: 11.5px; margin-bottom: 6px; }
+    .square-card .button { padding: 6px 6px; font-size: 9.5px; border-radius: 8px; }
+
+    /* Карточки новостей/обновлений компактнее */
+    .project-card { padding: 10px; border-radius: 14px; }
+    .project-card .image-wrapper { width: calc(100% + 20px); margin: -10px -10px 9px; }
+    .project-card h3 { font-size: 14.5px; }
+    .project-card p { font-size: 12.5px; }
+
+    .desc-block .desc-image,
+    .desc-block.image-right .desc-image,
+    .desc-block.image-left .desc-image { aspect-ratio: 16 / 8; }
+
+    .store-buttons .download-button, .cloud-buttons .download-button { flex: 1 1 100%; }
+    .download-card { padding: 12px; }
+    .download-subsection { padding: 11px 10px; }
+    .platform-btn { min-width: 40px; padding: 5px 4px 4px; }
+    .platform-btn i { font-size: 13px; }
+    .platform-label { font-size: 8px; }
+
+    .developer-info { flex-direction: column; text-align: center; }
+    .developer-details { align-items: center; }
+    .developer-actions { justify-content: center; }
+
+    .license-hero-actions .button, .license-actions .button { width: 100%; }
+    .license-summary-card { display: block; }
+    .license-summary-card .card-header { margin-bottom: 8px; }
+
+    .not-found-card { padding: 22px 12px 20px !important; }
+}
+
+/* ==========================================================================
+   Мелкие экраны: ≤ 380px
+   ========================================================================== */
+
+@media (max-width: 380px) {
+    body { padding: 6px 6px 20px; }
+    .card { padding: 10px; }
+    .nav-bar { padding: 3px 4px; gap: 3px; }
+    .nav-link { font-size: 10.5px; padding: 6px 8px; }
+    .nav-profile { padding: 4px 4px; font-size: 10px; }
+    .nav-profile-login { max-width: 54px; }
+    .lang-dropdown-btn { padding: 4px 6px; font-size: 9.5px; }
+    .game-header .header-content { gap: 7px; padding: 6px 10px 6px 6px; }
+    .game-header .game-icon-circle { width: 40px; height: 40px; }
+    .game-header .game-icon { width: 30px; height: 30px; max-width: 30px; max-height: 30px; }
+    .desc-block .desc-text { padding: 12px 12px 14px; }
+    .desc-block .desc-text p { font-size: 13px; }
+    .desc-block .desc-text .quote { font-size: 12.5px; }
+}
+
+/* ==========================================================================
+   Уважение к prefers-reduced-motion
+   ========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    .card.header-card.game-header::before,
+    .not-found-code,
+    .desc-block .desc-text h3 span[data-lang],
+    .button::before { animation: none !important; transition: none !important; }
+    .desc-block:hover, .project-card:hover, .video-preview:hover, .button:hover { transform: none; }
+    body::after { display: none; }
+}

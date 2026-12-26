@@ -40,11 +40,11 @@
 
     // ---- Имена кэшей Service Worker ----
     SW_CACHE_NAMES: {
-      STATIC: 'static-v9',
-      DYNAMIC: 'dynamic-v9',
-      IMAGES: 'images-v9',
-      API: 'github-api-v9',
-      RSS: 'rss-v3'
+      STATIC: 'static-v11',
+      DYNAMIC: 'dynamic-v11',
+      IMAGES: 'images-v11',
+      API: 'github-api-v11',
+      RSS: 'rss-v5'
     },
 
     // ---- TTL для SW-кэшей (мс) ----

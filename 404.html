@@ -7,7 +7,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex">
     <link rel="manifest" href="manifest.json">
-    <meta name="theme-color" content="#1e1e30">
+    <meta name="theme-color" content="#06080f">
     <title data-lang="notFoundTitle">Neon Imperium - 404</title>
     <meta name="description" content="Страница не найдена. Neon Imperium - официальный сайт игр.">
     <meta property="og:title" content="404 - Neon Imperium">
@@ -42,6 +42,9 @@
     <link rel="stylesheet" href="css/animations.css">
     <link rel="stylesheet" href="css/social-badges.css">
     <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="css/theme.css">
+    <link rel="stylesheet" href="css/theme-pages.css">
+    <link rel="stylesheet" href="css/theme-responsive.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" referrerpolicy="no-referrer">
     <script src="js/config.js" defer></script>
     <script src="js/core/cache-crypto.js" defer></script>
@@ -59,51 +62,6 @@
     <script src="js/features/social-badges.js" defer></script>
     <script src="js/pages/404-bg.js" defer></script>
     <script src="js/common-init.js" defer></script>
-
-    <!-- Стили только для 404-страницы: bg-gif-слои -->
-    <style>
-        body { margin:0; background:#0f0f1a; font-family: 'Russo One', sans-serif; }
-        .nav-bar { background:#1e1e30; border-radius:40px; padding:6px 20px; margin-bottom:24px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; }
-        .page { max-width:1200px; margin:0 auto; width:100%; }
-        .loading-spinner { text-align:center; padding:30px; color:#c0c0d0; }
-
-        .page-404-wrapper {
-            position: relative;
-            overflow: hidden;
-            border-radius: var(--radius-md);
-        }
-        .bg-gif-layer {
-            position: absolute;
-            top: 0; left: 0;
-            width: 100%; height: 100%;
-            z-index: 0;
-            opacity: 0;
-            transition: opacity 1.5s ease-in-out;
-            pointer-events: none;
-        }
-        .bg-gif-layer.active { opacity: 1; }
-        .bg-gif-layer img {
-            width: 100%; height: 100%;
-            object-fit: cover; display: block;
-            filter: blur(4px) brightness(0.6);
-        }
-        .bg-gif-mask {
-            position: absolute;
-            top: 0; left: 0;
-            width: 100%; height: 100%;
-            background: linear-gradient(to bottom, rgba(30,30,48,0.2) 0%, rgba(30,30,48,0.9) 70%, var(--bg-card) 100%);
-            z-index: 1;
-            pointer-events: none;
-        }
-        .card {
-            position: relative;
-            z-index: 2;
-            background: rgba(30,30,48,0.65);
-        }
-        .nav-bar { position: relative; z-index: 10; }
-
-        .button, .button:hover { color: white !important; }
-    </style>
 </head>
 <body>
     <div class="page">
@@ -122,9 +80,9 @@
             <div class="bg-gif-mask" aria-hidden="true"></div>
 
             <main role="main">
-                <div class="card" style="text-align: center; padding: 50px 28px;">
-                    <h1 data-lang="notFoundTitle" style="font-size: 72px; margin-bottom: 20px;">404</h1>
-                    <p class="text-secondary" data-lang="notFoundDesc" style="font-size: 18px; margin-bottom: 30px;"></p>
+                <div class="card not-found-card">
+                    <h1 class="not-found-code" data-lang="notFoundTitle">404</h1>
+                    <p class="text-secondary not-found-desc" data-lang="notFoundDesc"></p>
                     <a href="index.html" class="button wide" data-lang="backHome" aria-label="Вернуться на главную страницу">Вернуться на главную</a>
 
                     <div data-social-badges="all"></div>
