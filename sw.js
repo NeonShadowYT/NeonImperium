@@ -1,19 +1,19 @@
-// sw.js — Service Worker Neon Imperium.
+// sw.js - Service Worker Neon Imperium.
 // Стратегии:
-//   — HTML navigate     → StaleWhileRevalidate
-//   — CSS/JS/шрифты     → CacheFirst (immutable, без opaque)
-//   — api.github.com    → NetworkFirst с TTL 5 мин (ETag поддерживается клиентом)
-//   — api.rss2json.com  → NetworkFirst с TTL 30 мин
-//   — Изображения       → CacheFirst с TTL 30 дней + LRU (200 записей)
+//   - HTML navigate     → StaleWhileRevalidate
+//   - CSS/JS/шрифты     → CacheFirst (immutable, без opaque)
+//   - api.github.com    → NetworkFirst с TTL 5 мин (ETag поддерживается клиентом)
+//   - api.rss2json.com  → NetworkFirst с TTL 30 мин
+//   - Изображения       → CacheFirst с TTL 30 дней + LRU (200 записей)
 //                          Opaque-ответы (cross-origin без CORS) кешируются без TTL.
-//   — Всё остальное     → NetworkFirst с fallback на dynamic-v10
+//   - Всё остальное     → NetworkFirst с fallback на dynamic-v10
 //
 // Безопасность:
-//   — Кешируются только GET.
-//   — Запросы с Authorization кешируются только к api.github.com.
-//   — cache.put только для response.ok (или opaque для изображений).
-//   — Non-http(s) запросы пропускаются.
-//   — Opaque не кешируется для CSS/JS — нельзя проверить SRI-целостность.
+//   - Кешируются только GET.
+//   - Запросы с Authorization кешируются только к api.github.com.
+//   - cache.put только для response.ok (или opaque для изображений).
+//   - Non-http(s) запросы пропускаются.
+//   - Opaque не кешируется для CSS/JS - нельзя проверить SRI-целостность.
 
 importScripts('js/config.js?v=14');
 
@@ -313,7 +313,7 @@ self.addEventListener('fetch', event => {
     const isRss2Json = url.hostname === 'api.rss2json.com';
 
     if (!isSameOrigin && !isGithubApi && !isRss2Json) {
-        // Пропускаем без перехвата — браузер сделает запрос сам.
+        // Пропускаем без перехвата - браузер сделает запрос сам.
         return;
     }
 
@@ -337,7 +337,7 @@ self.addEventListener('fetch', event => {
 
     // 3. RSS.
     if (isRss2Json) {
-        // Не перехватываем — Service Worker ломал запросы (NS_ERROR_INTERCEPTION_FAILED)
+        // Не перехватываем - Service Worker ломал запросы (NS_ERROR_INTERCEPTION_FAILED)
         return;
     }
 
