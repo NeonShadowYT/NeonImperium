@@ -162,6 +162,11 @@
                 throw buildError('No GitHub token provided', 401);
             }
 
+            // Офлайн-мутации не тратят ретраи и таймауты — сразу уходят в очередь.
+            if (method !== 'GET' && typeof navigator !== 'undefined' && navigator.onLine === false) {
+                throw new TypeError('Offline');
+            }
+
             const headers = Object.assign(
                 { 'Accept': 'application/vnd.github.v3+json' },
                 options.headers || {}

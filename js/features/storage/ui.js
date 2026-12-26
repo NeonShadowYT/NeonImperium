@@ -146,16 +146,66 @@
         return null;
     }
 
+    function isPlaceholderThumb(thumb) {
+        return !thumb || /default-news\.webp($|\?)/i.test(String(thumb));
+    }
+
+    function extractThumbFromBody(body) {
+        if (!body) return null;
+        const md = String(body).match(/!\[[^\]]*\]\(\s*(https?:\/\/[^)\s]+)/);
+        if (md) return md[1];
+        const img = String(body).match(/<img[^>]+src=["'](https?:\/\/[^"']+)["']/i);
+        if (img) return img[1];
+        return null;
+    }
+
     async function ensurePreview(bm) {
         await ensureModules();
         if (!_StoragePreview) return bm;
-        if (!bm || bm.type !== 'video' || !bm.url) return bm;
-        if (bm.thumbnail && bm.embedUrl) return bm;
+        if (!bm) return bm;
+
+        // Посты: подтягиваем превью из тела поста, если стоит заглушка
+        if (bm.type === 'post' && isPlaceholderThumb(bm.thumbnail)) {
+            const thumb = extractThumbFromBody(bm.postData?.body || bm.body || '');
+            if (thumb) {
+                await _StorageManager.updateBookmark(bm.id, { thumbnail: thumb });
+                return { ...bm, thumbnail: thumb };
+            }
+            return bm;
+        }
+
+        if (!bm.url) return bm;
+        const parsedMeta = window._StorageMetadata?.parseVideoUrl?.(bm.url);
+
+        // Ссылка view_video.php / известного видеохостинга, сохранённая как 'link' -> мигрируем в видео
+        if ((bm.type === 'link' || bm.type === 'video') && parsedMeta && parsedMeta.embedUrl) {
+            const updates = {};
+            if (bm.type !== 'video') updates.type = 'video';
+            if (!bm.embedUrl) updates.embedUrl = parsedMeta.embedUrl;
+            if (!bm.videoData) updates.videoData = parsedMeta.videoData || null;
+            let result = { ...bm, ...updates };
+            if (updates.type || updates.embedUrl) {
+                await _StorageManager.updateBookmark(bm.id, updates);
+            }
+            if (isPlaceholderThumb(result.thumbnail)) {
+                try {
+                    const preview = await _StoragePreview.fetchVideoPreview(bm.url);
+                    if (preview && preview.thumbnail) {
+                        await _StorageManager.updateBookmark(bm.id, { thumbnail: preview.thumbnail });
+                        result = { ...result, thumbnail: preview.thumbnail };
+                    }
+                } catch { /* noop */ }
+            }
+            return result;
+        }
+
+        if (bm.type !== 'video') return bm;
+        if (!isPlaceholderThumb(bm.thumbnail) && bm.embedUrl) return bm;
         try {
             const preview = await _StoragePreview.fetchVideoPreview(bm.url);
             if (preview && (preview.thumbnail || preview.embedUrl)) {
                 const updates = {};
-                if (preview.thumbnail && !bm.thumbnail) updates.thumbnail = preview.thumbnail;
+                if (preview.thumbnail && isPlaceholderThumb(bm.thumbnail)) updates.thumbnail = preview.thumbnail;
                 if (preview.embedUrl && !bm.embedUrl) updates.embedUrl = preview.embedUrl;
                 if (preview.title && !bm.title) updates.title = preview.title;
                 if (Object.keys(updates).length > 0) {
@@ -171,9 +221,11 @@
         if (mediaContainer.querySelector('iframe')) return;
         let embedUrl = bm.embedUrl;
         if (!embedUrl) {
-            const match = bm.url?.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([^&\n?#]+)/);
+            const match = bm.url?.match(/(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([^&\n?#]+)/);
             if (match) {
                 embedUrl = 'https://www.youtube-nocookie.com/embed/' + match[1] + '?rel=0&modestbranding=1&playsinline=1&origin=' + encodeURIComponent(location.origin);
+            } else if (bm.url) {
+                embedUrl = window._StorageMetadata?.parseVideoUrl?.(bm.url)?.embedUrl || null;
             }
         }
         if (!embedUrl) { showToast('Не удалось определить ссылку для плеера', 'error'); return; }
@@ -214,17 +266,17 @@
 
         if (isVideo) {
             const img = document.createElement('img');
-            img.src = bm.thumbnail || 'images/default-news.webp';
+            img.src = !isPlaceholderThumb(bm.thumbnail) ? bm.thumbnail : 'images/default-news.webp';
             img.alt = bm.title;
             img.style.cssText = 'width:100%;height:100%;object-fit:cover;';
             img.dataset.fallback = 'images/default-news.webp';
             media.appendChild(img);
 
-            if (bm.thumbnail) {
+            if (!isPlaceholderThumb(bm.thumbnail)) {
                 const overlay = document.createElement('div');
-                overlay.className = 'play-overlay';
+                overlay.className = 'play-overlay play-overlay-fill';
                 overlay.innerHTML = '<i class="fas fa-play" style="font-size:30px;color:#fff;"></i>';
-                overlay.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.3);pointer-events:none;transition:background 0.3s;border-radius:12px;';
+                overlay.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;transform:none;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.3);pointer-events:none;transition:background 0.3s;border-radius:12px;';
                 media.appendChild(overlay);
                 card.addEventListener('mouseenter', () => { overlay.style.background = 'rgba(0,0,0,0.5)'; });
                 card.addEventListener('mouseleave', () => { overlay.style.background = 'rgba(0,0,0,0.3)'; });
@@ -275,14 +327,15 @@
             const downloadBtn = document.createElement('button');
             downloadBtn.className = 'button small download-btn';
             downloadBtn.textContent = '⬇ ' + (t('downloadBtn') || 'Скачать');
-            downloadBtn.style.cssText = 'background:var(--accent);color:#fff;border:none;padding:4px 12px;border-radius:20px;cursor:pointer;font-size:12px;font-family:var(--font-family);transition:0.2s;';
+            downloadBtn.style.cssText = 'background:linear-gradient(135deg,var(--accent-strong,#0b6f84),#155f8c 60%,var(--accent-strong-2,#3f4bb0));color:#fff;border:none;padding:4px 12px;border-radius:20px;cursor:pointer;font-size:12px;font-family:var(--font-family);transition:0.2s;';
+            const triggerLink = (url) => {
+                const a = document.createElement('a');
+                a.href = url; a.download = (bm.title || 'video') + '.mp4'; a.target = '_blank'; a.rel = 'noopener';
+                document.body.appendChild(a); a.click(); a.remove();
+            };
             const hasValidDownload = bm.downloadUrl && bm.downloadUrlExpires && Date.now() < bm.downloadUrlExpires;
             if (hasValidDownload) {
-                downloadBtn.onclick = (e) => {
-                    e.stopPropagation();
-                    const a = document.createElement('a');
-                    a.href = bm.downloadUrl; a.download = bm.title + '.mp4'; a.target = '_blank'; a.click();
-                };
+                downloadBtn.onclick = (e) => { e.stopPropagation(); triggerLink(bm.downloadUrl); };
             } else {
                 downloadBtn.onclick = async (e) => {
                     e.stopPropagation();
@@ -292,12 +345,8 @@
                     try {
                         const url = await ensureDownloadUrl(bm);
                         if (url) {
-                            downloadBtn.onclick = (ev) => {
-                                ev.stopPropagation();
-                                const a = document.createElement('a');
-                                a.href = url; a.download = bm.title + '.mp4'; a.target = '_blank'; a.click();
-                            };
-                            downloadBtn.textContent = '⬇ ' + (t('downloadBtn') || 'Скачать');
+                            // Карточка могла перерисоваться после updateBookmark — запускаем скачивание сразу
+                            triggerLink(url);
                             showToast('Ссылка получена', 'success');
                         } else {
                             showToast('Не удалось получить ссылку', 'error');
@@ -430,12 +479,16 @@
         });
         grid.appendChild(fragment);
 
-        const videoWithoutPreview = filtered.filter(b => b.type === 'video' && !b.thumbnail);
-        if (videoWithoutPreview.length > 0) {
+        const needsPreview = filtered.filter(b => {
+            if (b.type === 'post') return isPlaceholderThumb(b.thumbnail);
+            if (b.type === 'link' && b.url && window._StorageMetadata?.parseVideoUrl?.(b.url)) return true;
+            return b.type === 'video' && (isPlaceholderThumb(b.thumbnail) || !b.embedUrl);
+        });
+        if (needsPreview.length > 0) {
             setTimeout(async () => {
-                for (const bm of videoWithoutPreview) {
+                for (const bm of needsPreview) {
                     const updated = await ensurePreview(bm);
-                    if (updated && updated.thumbnail) {
+                    if (updated && updated !== bm) {
                         const wrapper = grid.querySelector('.bookmark-card-wrapper[data-id="' + bm.id + '"]');
                         if (wrapper) {
                             const newWrapper = createBookmarkCardElement(updated, modal);
@@ -444,7 +497,7 @@
                         }
                     }
                 }
-            }, 1000);
+            }, 600);
         }
     }
 
@@ -861,14 +914,24 @@
             const url = urlInput.value.trim();
             if (!url) { showToast(t('enterText'), 'error'); return; }
             try {
-                const preview = await _StoragePreview.fetchVideoPreview(url);
+                let preview = await _StoragePreview.fetchVideoPreview(url);
+                let meta = null;
+                // Если превью не распознало видео (например view_video.php), пробуем метаданные
+                if (!preview || (!preview.embedUrl && window._StorageMetadata?.parseVideoUrl?.(url))) {
+                    try { meta = await window._StorageMetadata.fetchMetadata(url); } catch { /* noop */ }
+                }
+                const parsedMeta = window._StorageMetadata?.parseVideoUrl?.(url);
+                const isVideo = preview?.type === 'video' || !!parsedMeta?.embedUrl || meta?.type === 'video';
+                const embedUrl = preview?.embedUrl || parsedMeta?.embedUrl || meta?.embedUrl || null;
+                const title = preview?.title || meta?.title || null;
+                // Не сохраняем URL как заголовок, чтобы работало авто-обогащение в addBookmark
                 await _StorageManager.addBookmark({
                     url: url,
-                    title: preview?.title || url,
-                    thumbnail: preview?.thumbnail || null,
-                    embedUrl: preview?.embedUrl || null,
-                    type: preview?.type === 'video' ? 'video' : 'link',
-                    videoData: preview?.type === 'video' ? { service: 'preview' } : null
+                    title: (title && title !== url) ? title : null,
+                    thumbnail: preview?.thumbnail || meta?.thumbnail || null,
+                    embedUrl,
+                    type: isVideo ? 'video' : 'link',
+                    videoData: isVideo ? (parsedMeta?.videoData || meta?.videoData || { service: 'preview' }) : null
                 });
                 urlInput.value = '';
                 showToast('Закладка добавлена', 'success');

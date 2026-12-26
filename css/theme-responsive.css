@@ -96,20 +96,17 @@
     .game-header .version-badge, .game-header .version-row .version-badge { padding: 3px 9px; font-size: 10px; }
     .social-icon { width: 30px; height: 30px; font-size: 14px; }
 
-    /* Featured карточка Starve Neon -> вертикальная */
+    /* Featured карточка Starve Neon -> компактная вертикальная */
     .projects-grid { gap: 12px; }
-    .projects-grid--featured > .project-card-link > .project-card {
-        display: flex;
-        flex-direction: column;
-        padding: 10px;
-    }
+    .projects-grid--featured > .project-card-link > .project-card { padding: 10px; }
     .projects-grid--featured .project-card .image-wrapper {
-        width: calc(100% + 20px);
-        margin: -10px -10px 10px;
+        width: 100%;
+        margin: 0 0 10px;
         height: auto;
         min-height: 0;
-        padding-bottom: 56.25%;
-        border-radius: 0;
+        aspect-ratio: 16 / 9;
+        padding-bottom: 0;
+        border-radius: 10px;
     }
     .projects-grid--featured .project-card h3 { font-size: 19px; margin: 0 2px 6px; }
     .projects-grid--featured .project-card p { font-size: 13.5px; margin: 0 2px 12px; }
@@ -139,8 +136,24 @@
         font-size: 12px;
     }
     .download-card > .download-buttons .download-button { width: 100%; min-width: 0; }
+    .itch-cta { flex-direction: column; align-items: stretch; gap: 12px; padding: 14px 14px 14px 16px; }
+    .itch-cta-stars { margin-left: 0; font-size: 15px; }
+    .itch-cta-action { justify-content: center; white-space: normal; text-align: center; }
+    .itch-cta-desc { font-size: 11.5px; }
+    .video-cta .desc-text { padding: 15px 16px !important; }
+    .video-cta-row { gap: 8px; }
+    .platform-plates { gap: 7px; }
+    .platform-plate { padding: 10px 11px; }
+    .platform-row { grid-template-columns: 1fr; gap: 7px; }
+    .platform-plate-name { font-size: 12.5px; }
+    .platform-plate-desc { font-size: 11px; }
+    .platform-plate-actions { gap: 5px; }
+    .plate-btn { padding: 6px 10px; font-size: 10px; }
     #github-download-btn { width: 100%; min-width: 0; }
     .download-card .version-row { gap: 6px; }
+    .auth-modal-content { padding: 22px 18px; border-radius: 16px; }
+    .auth-modal-title { font-size: 18px; }
+    .auth-modal-btn { width: 100%; }
     .version-select { width: 100%; max-width: 280px; }
     .platform-btn { min-width: 44px; padding: 6px 5px 5px; }
     .platform-label { font-size: 8.5px; }
@@ -317,4 +330,35 @@
     .button::before { animation: none !important; transition: none !important; }
     .desc-block:hover, .project-card:hover, .video-preview:hover, .button:hover { transform: none; }
     body::after { display: none; }
+}
+
+/* Лимиты и кеш: мобильная раскладка */
+@media (max-width: 760px) {
+    .rate-summary { padding: 10px; gap: 8px; }
+    .rate-timer, .rate-total { flex-basis: 140px; padding: 8px 10px; font-size: 11.5px; }
+    .rate-timer strong, .rate-total strong { font-size: 13px; }
+    .rate-limits-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .rate-limit-item { padding: 10px; }
+    .rate-tabs { align-self: stretch; justify-content: space-between; }
+    .rate-tab { flex: 1; justify-content: center; padding: 8px 10px; font-size: 10.5px; }
+    .queued-posts-grid, .cache-cards { grid-template-columns: 1fr; }
+    .rate-queue-card, .rate-history-card { flex-wrap: wrap; }
+    .rate-queue-actions { width: 100%; padding-left: 45px; }
+    .cache-action-card { padding: 11px 12px; }
+    .cache-key-item { flex-wrap: wrap; }
+    .cache-key-meta { order: 4; margin-left: 40px; }
+}
+@media (max-width: 560px) {
+    .rate-limits-grid { grid-template-columns: 1fr 1fr; }
+    .rate-tab { font-size: 9.5px; padding: 7px 6px; }
+    .queued-post-card { padding: 11px 12px; }
+    .queued-post-foot { width: 100%; }
+    .cache-delete-btn span { display: none; }
+    .rate-time { margin-left: 45px; }
+}
+
+/* Меньше анимаций для новых плашек и бейджей */
+@media (prefers-reduced-motion: reduce) {
+    .itch-cta::after, .itch-cta, .video-cta, .news-pending-badge::before { animation: none !important; }
+    .itch-cta, .video-cta, .dev-channel, .cache-action-btn, .queued-post-card { transition: none !important; }
 }

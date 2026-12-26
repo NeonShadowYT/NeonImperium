@@ -478,24 +478,30 @@
     // ============================================================
 
     function waitForLanguageAndInit() {
+        let modulesInitialized = false;
+        const runInit = () => {
+            if (modulesInitialized) return;
+            modulesInitialized = true;
+            initPageModules();
+            transformLangSwitcherToDropdown();
+        };
         const tryInit = () => {
             if (!window.I18n || typeof window.I18n.getCurrentLang !== 'function') return false;
             if (!window.I18n.getCurrentLang()) return false;
             const testKey = window.I18n.translate ? window.I18n.translate('siteTitle') : null;
             if (!testKey || testKey === 'siteTitle') return false;
-            initPageModules();
-            transformLangSwitcherToDropdown();
+            runInit();
             return true;
         };
 
         if (tryInit()) return;
 
-        document.addEventListener('languageLoaded', () => {
-            initPageModules();
-            transformLangSwitcherToDropdown();
-        }, { once: true });
+        // lang.js dispatches languageLoaded on window; listen on both for compatibility
+        window.addEventListener('languageLoaded', runInit, { once: true });
+        document.addEventListener('languageLoaded', runInit, { once: true });
 
         setTimeout(() => { tryInit(); }, 800);
+        setTimeout(() => { tryInit(); }, 2500);
     }
 
     // ============================================================
@@ -523,7 +529,9 @@
         applyMobileClass();
         addPreconnects();
         initImageFallbacks();
-        await initNonLanguageDependent();
+        // Не блокируем инициализацию страницы медленными внешними CDN (marked/DOMPurify):
+        // платформы, новости и остальные модули должны стартовать сразу после языка.
+        initNonLanguageDependent().catch(err => console.warn('[CommonInit] initNonLanguageDependent:', err));
         waitForLanguageAndInit();
     }
 

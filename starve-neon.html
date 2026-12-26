@@ -99,7 +99,7 @@
     <link rel="stylesheet" href="css/theme.css">
     <link rel="stylesheet" href="css/theme-pages.css">
     <link rel="stylesheet" href="css/theme-responsive.css">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" referrerpolicy="no-referrer">
+    <link rel="stylesheet" href="css/fontawesome/all.min.css">
 
     <script src="js/config.js" defer></script>
     <script src="js/core/cache-crypto.js" defer></script>
@@ -198,15 +198,53 @@
 
             <section class="card download-card" id="download-section" aria-label="Скачать Starve Neon">
                 <div class="download-sections">
-                    <div class="download-subsection">
-                        <h3><i class="fas fa-store" aria-hidden="true"></i> <span data-lang="storeTitle">Площадки</span></h3>
-                        <div class="store-buttons">
-                            <a href="https://gamejolt.com/games/Starve-Neon/797491" target="_blank" rel="noopener noreferrer" class="download-button gamejolt" aria-label="Скачать Starve Neon с GameJolt">GameJolt</a>
-                            <a href="https://neon-imperium.itch.io/starve-neon" target="_blank" rel="noopener noreferrer" class="download-button itch" aria-label="Скачать Starve Neon с Itch.io">Itch.io</a>
-                            <a href="https://t.me/voididea" target="_blank" rel="noopener noreferrer" class="download-button telegram" aria-label="Скачать Starve Neon из Telegram"><i class="fab fa-telegram" aria-hidden="true"></i> Telegram</a>
+                    <div class="platform-plates" aria-label="Площадки Starve Neon">
+                        <div class="platform-plate platform-plate--itch">
+                            <div class="platform-plate-head">
+                                <span class="platform-plate-icon" aria-hidden="true"><i class="fab fa-itch-io"></i></span>
+                                <strong class="platform-plate-name">Itch.io</strong>
+                                <span class="platform-plate-tag" data-lang="itchPlateTag">Рекомендуемый</span>
+                            </div>
+                            <p class="platform-plate-desc">
+                                <span data-lang="itchPlateDesc">Помоги игре: оцени на 5 звёзд и напиши идеи в комментариях под игрой или дев-логом.</span>
+                                <span class="platform-plate-accent" data-lang="itchPlateDesc2">Ты нужен игре — это помогает продвижению и развитию онлайн-мультиплеера.</span>
+                            </p>
+                            <div class="platform-plate-actions">
+                                <a class="plate-btn" href="https://neon-imperium.itch.io/starve-neon" target="_blank" rel="noopener noreferrer">
+                                    <i class="fas fa-gamepad" aria-hidden="true"></i> <span data-lang="itchOpenPage">Открыть игру</span>
+                                </a>
+                                <a class="plate-btn plate-btn--rate" href="https://neon-imperium.itch.io/starve-neon/rate?source=neon-imperium" target="_blank" rel="noopener noreferrer">
+                                    <span class="plate-stars" aria-hidden="true"><i class="fas fa-star"></i><i class="fas fa-star"></i><i class="fas fa-star"></i><i class="fas fa-star"></i><i class="fas fa-star"></i></span>
+                                    <span data-lang="itchRateBtn">5 звёзд</span>
+                                </a>
+                            </div>
+                        </div>
+                        <div class="platform-row">
+                            <div class="platform-plate platform-plate--gamejolt">
+                                <div class="platform-plate-head">
+                                    <span class="platform-plate-icon" aria-hidden="true"><i class="fas fa-trophy"></i></span>
+                                    <strong class="platform-plate-name">GameJolt</strong>
+                                    <span class="platform-plate-tag" data-lang="gamejoltPlateTag">Интеграция</span>
+                                </div>
+                                <p class="platform-plate-desc"><span data-lang="gamejoltPlateDesc">Достижения, таблицы лидеров и интеграция с игрой.</span></p>
+                                <a class="plate-btn plate-btn--small" href="https://gamejolt.com/games/Starve-Neon/797491" target="_blank" rel="noopener noreferrer">
+                                    <span data-lang="gamejoltOpen">Открыть</span> <i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i>
+                                </a>
+                            </div>
+                            <div class="platform-plate platform-plate--telegram">
+                                <div class="platform-plate-head">
+                                    <span class="platform-plate-icon" aria-hidden="true"><i class="fab fa-telegram"></i></span>
+                                    <strong class="platform-plate-name">Telegram</strong>
+                                    <span class="platform-plate-tag" data-lang="devDiaryTag">Чаще всего</span>
+                                </div>
+                                <p class="platform-plate-desc"><span data-lang="telegramPlateDesc">Обновления, баги и заметки о разработке.</span></p>
+                                <a class="plate-btn plate-btn--small" href="https://t.me/voididea" target="_blank" rel="noopener noreferrer">
+                                    <span data-lang="subscribeBtn">Подписаться</span> <i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i>
+                                </a>
+                            </div>
                         </div>
                     </div>
-                    <div class="download-subsection">
+                    <div class="download-subsection cloud-subsection">
                         <h3><i class="fas fa-cloud" aria-hidden="true"></i> <span data-lang="cloudTitle">Хранилища</span></h3>
                         <div class="cloud-buttons">
                             <a href="https://drive.google.com/file/d/1S0DE2mjGXr8eryQTfwz0jjjNCqvJVf-N/view?usp=sharing" target="_blank" rel="noopener noreferrer" class="download-button google" data-platform="Windows" aria-label="Скачать Starve Neon для Windows с Google Drive"><i class="fab fa-google" aria-hidden="true"></i> Google</a>
@@ -412,6 +450,23 @@
                     <span data-lang="videoTitle">Видео</span>
                 </h2>
                 <p class="text-secondary" data-lang="videoDesc">Используй #starveneon</p>
+
+                <div class="desc-block no-image video-cta">
+                    <div class="desc-text">
+                        <h3>
+                            <span class="emoji" aria-hidden="true">🎬</span>
+                            <span data-lang="videoCtaTitle">СОЗДАВАЙ КОНТЕНТ ПО ИГРЕ</span>
+                        </h3>
+                        <p data-lang="videoCtaDesc">Снимай видео, устраивай стримы, рисуй, пиши гайды и делись любым творчеством по Starve Neon — ставь хештег <strong>#starveneon</strong>, чтобы тебя увидели игроки и разработчик.</p>
+                        <div class="video-cta-row">
+                            <span class="video-cta-hashtag"><i class="fas fa-hashtag" aria-hidden="true"></i> #starveneon</span>
+                            <a class="button small" href="https://www.youtube.com/results?search_query=%23starveneon" target="_blank" rel="noopener noreferrer">
+                                <i class="fas fa-play" aria-hidden="true"></i>
+                                <span data-lang="videoCtaButton">Смотреть ролики сообщества</span>
+                            </a>
+                        </div>
+                    </div>
+                </div>
 
                 <div id="hashtag-videos">
                     <div class="loading-spinner">

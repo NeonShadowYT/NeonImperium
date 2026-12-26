@@ -19,7 +19,10 @@
     --accent-light: #7be6f5;
     --accent-2: #8b5cf6;
     --accent-3: #ff5d8f;
-    --accent-ink: #03141a;
+    /* Затемнённый акцент для заливок с белым текстом (контраст ≥ 4.5:1) */
+    --accent-strong: #0b7f9b;
+    --accent-strong-2: #346fc4;
+    --accent-ink: #ffffff;
 
     --text-primary: #f4f7ff;
     --text-secondary: #a4afc7;
@@ -35,7 +38,8 @@
     --radius-pill: 999px;
 
     --font-family: 'Russo One', 'Segoe UI', sans-serif;
-    --font-body: 'Inter', 'Segoe UI Variable Text', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    --font-display: var(--font-family);
+    --font-body: 'Russo One', 'Segoe UI', sans-serif;
     --font-mono: 'JetBrains Mono', 'Cascadia Code', Consolas, 'Courier New', monospace;
 
     --glass-bg: rgba(11, 16, 30, .68);
@@ -285,8 +289,8 @@ main > .card > h2 + .text-secondary,
 }
 .nav-link.active {
     color: var(--accent-ink);
-    background: linear-gradient(135deg, var(--accent), #7be6f5);
-    box-shadow: 0 6px 18px -8px rgba(56, 211, 232, .9), inset 0 1px 0 rgba(255, 255, 255, .4);
+    background: linear-gradient(135deg, var(--accent-strong) 0%, #0f7f9e 55%, var(--accent-strong-2) 135%);
+    box-shadow: 0 6px 18px -8px rgba(11, 111, 132, .95), inset 0 1px 0 rgba(255, 255, 255, .22);
 }
 .nav-link.active::after { display: none; }
 .nav-link:focus-visible {
@@ -409,9 +413,9 @@ main > .card > h2 + .text-secondary,
     font-size: 13px;
     letter-spacing: .02em;
     line-height: 1.25;
-    color: var(--accent-ink);
-    background: linear-gradient(135deg, #38d3e8 0%, #2bb8dd 55%, #6f7df5 135%);
-    box-shadow: 0 10px 22px -12px rgba(56, 211, 232, .85), inset 0 1px 0 rgba(255, 255, 255, .38);
+    color: #fff;
+    background: linear-gradient(135deg, var(--accent-strong) 0%, #0f7f9e 55%, var(--accent-strong-2) 135%);
+    box-shadow: 0 10px 22px -12px rgba(11, 111, 132, .9), inset 0 1px 0 rgba(255, 255, 255, .24);
     text-decoration: none;
     cursor: pointer;
     overflow: hidden;
@@ -421,16 +425,16 @@ main > .card > h2 + .text-secondary,
     content: '';
     position: absolute;
     inset: 0;
-    background: linear-gradient(110deg, transparent 32%, rgba(255, 255, 255, .42) 50%, transparent 68%);
+    background: linear-gradient(110deg, transparent 32%, rgba(255, 255, 255, .24) 50%, transparent 68%);
     transform: translateX(-130%);
     transition: transform .65s var(--ease-out);
     pointer-events: none;
 }
 .button:hover {
-    color: var(--accent-ink);
-    filter: brightness(1.06);
+    color: #fff;
+    filter: brightness(1.1);
     transform: translateY(-2px);
-    box-shadow: 0 16px 30px -14px rgba(56, 211, 232, .95), inset 0 1px 0 rgba(255, 255, 255, .45);
+    box-shadow: 0 16px 30px -14px rgba(11, 111, 132, .95), inset 0 1px 0 rgba(255, 255, 255, .28);
 }
 .button:hover::before { transform: translateX(130%); }
 .button:active { transform: translateY(0) scale(.98); }
@@ -521,24 +525,30 @@ main > .card > h2 + .text-secondary,
     max-width: 100%;
     margin-top: 12px;
 }
+/* Вертикальная карточка без 3D-наклона: изображение сверху, текст ниже */
 .projects-grid--featured > .project-card-link > .project-card {
-    display: grid;
-    grid-template-columns: 1.2fr 1fr;
-    grid-template-rows: auto auto auto;
-    align-content: center;
-    column-gap: 20px;
-    min-height: 250px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    min-height: 0;
     padding: 12px;
     border-radius: 18px;
 }
+.projects-grid--featured > .project-card-link,
+.projects-grid--featured > .project-card-link:hover {
+    transform: none;
+    perspective: none;
+}
+.projects-grid--featured > .project-card-link:hover > .project-card {
+    transform: translateY(-2px);
+}
 .projects-grid--featured .project-card .image-wrapper {
-    grid-column: 1;
-    grid-row: 1 / 4;
     position: relative;
-    width: auto;
-    height: 100%;
-    min-height: 226px;
-    margin: 0;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 6.2;
+    min-height: 0;
+    margin: 0 0 14px;
     padding-bottom: 0;
     border-radius: 12px;
     overflow: hidden;
@@ -555,24 +565,22 @@ main > .card > h2 + .text-secondary,
     position: absolute;
     inset: 0;
     pointer-events: none;
-    background: linear-gradient(115deg, rgba(6, 10, 20, .05) 40%, rgba(6, 10, 20, .55) 100%);
+    background: linear-gradient(180deg, rgba(6, 10, 20, .02) 50%, rgba(6, 10, 20, .42) 100%);
 }
 .projects-grid--featured .project-card h3 {
-    grid-column: 2;
-    margin: 0 0 6px;
-    font-size: clamp(1.35rem, 2.2vw, 1.8rem);
+    margin: 0 2px 6px;
+    font-size: clamp(1.45rem, 2.4vw, 1.95rem);
     line-height: 1.15;
     color: var(--text-primary);
 }
 .projects-grid--featured .project-card p {
-    grid-column: 2;
-    margin: 0 0 14px;
+    max-width: 70ch;
+    margin: 0 2px 14px;
     font-size: 14px;
     color: var(--text-secondary);
 }
 .projects-grid--featured .project-card .button {
-    grid-column: 2;
-    justify-self: start;
+    align-self: flex-start;
     width: auto;
     min-width: 168px;
     margin-top: 0;
@@ -803,9 +811,9 @@ main > .card > h2 + .text-secondary,
     letter-spacing: .04em;
     line-height: 1.3;
     border-radius: 999px;
-    color: var(--accent-ink);
-    background: linear-gradient(135deg, var(--accent), #7be6f5);
-    box-shadow: 0 6px 16px -8px rgba(56, 211, 232, .9);
+    color: #fff;
+    background: linear-gradient(135deg, var(--accent-strong), #0f7f9e 60%, var(--accent-strong-2) 135%);
+    box-shadow: 0 6px 16px -8px rgba(11, 111, 132, .9);
 }
 
 .social-icons { gap: 6px; align-items: center; }
@@ -890,9 +898,9 @@ main > .card > h2 + .text-secondary,
 }
 .video-preview:hover .video-preview__play {
     transform: translate(-50%, -50%) scale(1.12);
-    background: var(--accent);
-    color: var(--accent-ink);
-    box-shadow: 0 14px 30px -8px rgba(56, 211, 232, .7);
+    background: var(--accent-strong);
+    color: #fff;
+    box-shadow: 0 14px 30px -8px rgba(11, 111, 132, .7);
 }
 .video-preview--youtube:hover .video-preview__play { background: #ff0033; color: #fff; box-shadow: 0 14px 30px -8px rgba(255, 0, 51, .7); }
 .video-preview--twitch:hover .video-preview__play { background: #9146ff; color: #fff; box-shadow: 0 14px 30px -8px rgba(145, 70, 255, .7); }

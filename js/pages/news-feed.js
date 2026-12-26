@@ -15,6 +15,7 @@
     const { showToast } = window.UIUtils;
 
     const CACHE_KEY = 'news_feed_data_v24';
+    const LOCAL_POSTS_KEY = 'optimistic_posts_v1';
     const CACHE_TTL = 5 * 60 * 1000;
     const VIDEOS_CACHE_KEY = 'unified_yt_videos_v3';
     const ITCH_CACHE_KEY = 'unified_itch_posts_v3';
@@ -63,16 +64,43 @@
         return isNaN(nd.getTime()) ? new Date() : nd;
     }
 
+    function extractThumbFromBody(body) {
+        if (!body) return null;
+        const md = String(body).match(/!\[[^\]]*\]\(\s*(https?:\/\/[^)\s]+)/);
+        if (md) return md[1];
+        const img = String(body).match(/<img[^>]+src=["'](https?:\/\/[^"']+)["']/i);
+        return img ? img[1] : null;
+    }
+
+    function getLocalPostItems() {
+        try {
+            const raw = JSON.parse(localStorage.getItem(LOCAL_POSTS_KEY) || '[]');
+            if (!Array.isArray(raw)) return [];
+            return raw.filter(p => p && p.id).map(p => normalizeItem({
+                ...p,
+                type: 'post',
+                id: p.id,
+                number: p.id,
+                thumbnail: p.thumbnail || extractThumbFromBody(p.body),
+                date: p.date,
+                _local: true
+            }));
+        } catch { return []; }
+    }
+
     function normalizeItem(item) {
         if (!item) return item;
+        const type = item.type || 'post';
+        const body = item.body || null;
+        const thumb = item.thumbnail || (type === 'post' ? extractThumbFromBody(body) : null);
         return {
-            type: item.type || 'post',
+            type,
             id: item.id || item.number || item.videoId || item.channel || item.link || '',
             title: item.title || 'Без названия',
             author: item.author || 'Unknown',
             date: toDate(item.date),
-            thumbnail: item.thumbnail || null,
-            body: item.body || null,
+            thumbnail: thumb,
+            body,
             labels: item.labels || [],
             game: item.game || null,
             videoData: item.videoData || null,
@@ -80,7 +108,8 @@
             releaseUrl: item.releaseUrl || null,
             releaseData: item.releaseData || null,
             itchLink: item.itchLink || null,
-            itchSource: item.itchSource || null
+            itchSource: item.itchSource || null,
+            _local: !!item._local
         };
     }
 
@@ -132,7 +161,7 @@
                     type: 'post', number: i.number, title: i.title, body: i.body,
                     author: i.user.login, date: new Date(i.created_at), labels,
                     game: labels.find(l => l.startsWith('game:'))?.split(':')[1] || null,
-                    thumbnail: null
+                    thumbnail: extractThumbFromBody(i.body)
                 });
             });
         } catch (err) {
@@ -276,6 +305,7 @@
                 allItems = allItems.concat(r.value);
             }
         }
+        allItems = allItems.concat(getLocalPostItems());
         allItems.sort((a, b) => b.date - a.date);
         return allItems;
     }
@@ -472,9 +502,18 @@
         if (btn) btn.addEventListener('click', () => refreshNewsFeed());
     }
 
+    function mergeLocalPosts(items) {
+        const locals = getLocalPostItems();
+        if (!locals.length) return items;
+        const localIds = new Set(locals.map(p => String(p.id)));
+        const rest = (items || []).filter(i => !localIds.has(String(i.id ?? i.number ?? '')));
+        return [...locals, ...rest];
+    }
+
     function updateNewsFeed(items, { replace = false, incremental = false, fromCache = false, final = false } = {}) {
         if (!container) return;
         renderNewsHeader();
+        if (!incremental) items = mergeLocalPosts(items);
 
         if (incremental) {
             const grid = getOrCreateGrid();
@@ -532,8 +571,13 @@
 
     function createNewsCard(item) {
         const safe = normalizeItem(item);
-        const cardWrapper = createElement('div', 'project-card-link card-interactive tilt-card');
+        const cardWrapper = createElement('div', 'project-card-link card-interactive tilt-card' + (safe._local ? ' news-card--local' : ''));
         const card = createElement('div', 'project-card');
+        if (safe._local) {
+            const badge = createElement('span', 'news-pending-badge');
+            badge.textContent = 'Ожидает публикации';
+            card.appendChild(badge);
+        }
 
         const imgWrapper = createElement('div', 'image-wrapper');
         const img = createElement('img', 'project-image', {}, {
@@ -619,7 +663,7 @@
                          `${location.origin}${location.pathname}?post=${safe.id}`,
                     title: safe.title,
                     type: safe.type === 'post' ? 'post' : 'video',
-                    thumbnail: safe.thumbnail || 'images/default-news.webp',
+                    thumbnail: safe.thumbnail || extractThumbFromBody(safe.body) || null,
                     author: safe.author, date: safe.date,
                     postData: safe.type === 'post' ? {
                         id: safe.id, title: safe.title, body: safe.body,
@@ -730,6 +774,34 @@
             if (btn) btn.innerHTML = sanitizeHtml(`<i class="fas fa-sync"></i> ${t('newsRetryVideo')}`);
         });
 
+        // Оптимистичные посты: сразу показываем в ленте, не дожидаясь сервера
+        window.addEventListener('neon-local-post', (e) => {
+            if (!container || !e.detail) return;
+            const grid = getOrCreateGrid();
+            if (grid) insertCardSorted(grid, normalizeItem(e.detail));
+        });
+        window.addEventListener('neon-local-post-resolved', (e) => {
+            const localId = e.detail?.localId;
+            if (!container || !localId) return;
+            const el = container.querySelector(`[data-item-id="${CSS.escape(localId)}"]`);
+            if (el) el.remove();
+        });
+        window.addEventListener('github-issue-created', (e) => {
+            const issue = e.detail;
+            if (!container || !issue || !issue.number) return;
+            const labels = (issue.labels || []).map(l => l.name || l);
+            if (!labels.some(l => l === 'type:news' || l === 'type:update')) return;
+            if (CONFIG.ALLOWED_AUTHORS && !CONFIG.ALLOWED_AUTHORS.includes(issue.user?.login)) return;
+            const grid = getOrCreateGrid();
+            if (!grid) return;
+            insertCardSorted(grid, normalizeItem({
+                type: 'post', id: issue.number, number: issue.number,
+                title: issue.title, body: issue.body,
+                author: issue.user?.login, date: new Date(issue.created_at || Date.now()),
+                labels, game: labels.find(l => l.startsWith('game:'))?.split(':')[1] || null,
+                thumbnail: extractThumbFromBody(issue.body)
+            }));
+        });
         window.addEventListener('github-login-success', () => {
             window.GithubCore.cacheRemoveByPrefix(CACHE_KEY);
             refreshNewsFeed();

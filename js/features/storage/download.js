@@ -63,7 +63,52 @@
 
     // ---- Download services ----
 
+    function extractMediaFromHtml(html, baseUrl) {
+        if (!html) return null;
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        const candidates = [];
+        const push = (v) => {
+            if (!v) return;
+            try { candidates.push(new URL(v, baseUrl).href); } catch { /* noop */ }
+        };
+        push(doc.querySelector('video[src]')?.getAttribute('src'));
+        push(doc.querySelector('video source[src]')?.getAttribute('src'));
+        push(doc.querySelector('source[src]')?.getAttribute('src'));
+        push(doc.querySelector('meta[property="og:video:secure_url"]')?.content);
+        push(doc.querySelector('meta[property="og:video:url"]')?.content);
+        push(doc.querySelector('meta[property="og:video"]')?.content);
+        const rawLinks = html.match(/https?:\/\/[^\s"'<>\\]+\.(?:mp4|webm|mov|m3u8)(?:\?[^\s"'<>\\]*)?/gi) || [];
+        rawLinks.forEach(push);
+        // Предпочитаем mp4/webm, m3u8 оставляем как запасной вариант
+        return candidates.find(u => /\.(mp4|webm|mov)(\?|$)/i.test(u)) || candidates[0] || null;
+    }
+
+    function getEmbedCandidate(url) {
+        if (!/view_video\.php/.test(url)) return null;
+        try {
+            return window._StorageMetadata?.parseVideoUrl?.(url)?.embedUrl || null;
+        } catch { return null; }
+    }
+
     const downloadServices = [
+        {
+            name: 'view_video.php (embed/page parse)',
+            test: (url) => /view_video\.php\?/.test(url),
+            fetch: async (url, signal) => {
+                const targets = [getEmbedCandidate(url), url].filter(Boolean);
+                for (const target of targets) {
+                    try {
+                        const proxyUrl = `https://api.allorigins.win/raw?url=${encodeURIComponent(target)}`;
+                        const resp = await fetch(proxyUrl, { signal });
+                        if (!resp.ok) continue;
+                        const html = await resp.text();
+                        const direct = extractMediaFromHtml(html, target);
+                        if (direct) return direct;
+                    } catch { /* пробуем следующий */ }
+                }
+                return null;
+            }
+        },
         {
             name: 'Loader.to',
             test: (url) => url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([^&\n?#]+)/),
@@ -121,14 +166,7 @@
                 const resp = await fetch(proxyUrl, { signal });
                 if (!resp.ok) return null;
                 const html = await resp.text();
-                const doc = new DOMParser().parseFromString(html, 'text/html');
-                const videoEl = doc.querySelector('video[src]');
-                if (videoEl && videoEl.src) return videoEl.src;
-                const source = doc.querySelector('source[src]');
-                if (source && source.src) return source.src;
-                const links = html.match(/https?:\/\/[^\s]+\.(mp4|webm|mov|avi|mkv|m3u8)/gi);
-                if (links && links.length) return links[0];
-                return null;
+                return extractMediaFromHtml(html, url);
             }
         },
         {
@@ -138,14 +176,7 @@
                 const resp = await fetch(proxyUrl, { signal });
                 if (!resp.ok) return null;
                 const html = await resp.text();
-                const doc = new DOMParser().parseFromString(html, 'text/html');
-                const videoEl = doc.querySelector('video[src]');
-                if (videoEl && videoEl.src) return videoEl.src;
-                const source = doc.querySelector('source[src]');
-                if (source && source.src) return source.src;
-                const links = html.match(/https?:\/\/[^\s]+\.(mp4|webm|mov|avi|mkv|m3u8)/gi);
-                if (links && links.length) return links[0];
-                return null;
+                return extractMediaFromHtml(html, url);
             }
         }
     ];
@@ -159,6 +190,11 @@
     async function fetchVideoDownloadUrl(url, forceRefresh = false) {
         if (!url) return null;
 
+        // Прямая ссылка на медиафайл не требует сервисов
+        if (/\.(mp4|webm|mov|m4v|m3u8)(\?|#|$)/i.test(url)) {
+            return url;
+        }
+
         // КРИТИЧНЫЙ ФИКС: await для асинхронного кэша
         if (!forceRefresh) {
             const cached = await getCachedDownload(url);
@@ -168,6 +204,8 @@
         for (const service of downloadServices) {
             try {
                 if (service.test && !service.test(url)) continue;
+                // YouTube-сервисы не запускаем для не-YouTube ссылок
+                if (!service.test && /(?:youtube\.com|youtu\.be)/.test(url) && ['AllOrigins (HTML parse)', 'CorsProxy.io'].includes(service.name)) continue;
 
                 const controller = new AbortController();
                 const timeout = setTimeout(() => {

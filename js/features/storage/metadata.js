@@ -83,7 +83,7 @@
     let videoData = null;
 
     // YouTube
-    let ytMatch = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/)([^&\n?#]+)/);
+    let ytMatch = url.match(/(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([^&\n?#]+)/);
     if (ytMatch) {
       const id = ytMatch[1];
       const params = new URLSearchParams();
@@ -158,11 +158,16 @@
     }
 
     // view_video.php (общий случай)
-    if (url.includes('view_video.php?viewkey=')) {
-      const keyMatch = url.match(/viewkey=([^&]+)/);
-      if (keyMatch) {
-        const key = keyMatch[1];
-        const baseUrl = url.split('view_video.php')[0];
+    if (/view_video\.php/i.test(url)) {
+      let key = null;
+      try {
+        key = new URL(url).searchParams.get('viewkey');
+      } catch (e) {
+        const keyMatch = String(url).match(/[?&]viewkey=([^&#]+)/);
+        key = keyMatch ? decodeURIComponent(keyMatch[1]) : null;
+      }
+      if (key) {
+        const baseUrl = url.split(/view_video\.php/i)[0];
         const candidates = [
           `${baseUrl}embed/${key}`,
           `${baseUrl}v/${key}`,
@@ -171,7 +176,7 @@
         ];
         let foundEmbed = candidates[0];
         embedUrl = foundEmbed;
-        videoData = { service: 'custom', embedUrl };
+        videoData = { service: 'custom', key, embedUrl };
         return { embedUrl, type, videoData };
       }
     }

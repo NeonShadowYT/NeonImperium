@@ -21,6 +21,23 @@
 
     const ITCH_CACHE_KEY = 'unified_itch_posts_v3';
     const YT_CACHE_KEY = 'unified_yt_videos_v3';
+    const AGGREGATOR_GAME = 'starve-neon';
+    const FALLBACK_KEYWORDS = ['starve', 'neon', 'starve neon', 'neon shadow', 'neonshadow'];
+
+    function hasMediaSources(game) {
+        return game === AGGREGATOR_GAME && !!window.MediaAggregator;
+    }
+
+    function getGameKeywords() {
+        const keywords = window.MediaAggregator && window.MediaAggregator.GAME_KEYWORDS;
+        return Array.isArray(keywords) && keywords.length ? keywords : FALLBACK_KEYWORDS;
+    }
+
+    function isUpdateIssueForGame(issue, game) {
+        const labels = (issue && issue.labels) || [];
+        return labels.some(l => (l.name || l) === 'type:update') &&
+            labels.some(l => (l.name || l) === `game:${game}`);
+    }
 
     function t(key) {
         if (window.I18n && typeof window.I18n.translate === 'function') {
@@ -80,7 +97,7 @@
             if (issues && issues.length > 0) await cacheSet(cacheKey, issues);
         }
         return issues.filter(i =>
-            i.labels.some(l => l.name === 'type:update') &&
+            isUpdateIssueForGame(i, game) &&
             CONFIG.ALLOWED_AUTHORS.includes(i.user.login)
         ).map(i => normalizePost({
             type: 'gh-update',
@@ -100,10 +117,16 @@
 
     async function fetchAllUpdates(game, signal, forceRefresh = false, onItem) {
         const sources = [
-            { name: 'GitHub', fn: () => fetchGithubUpdates(game, signal, forceRefresh) },
-            { name: 'itch.io', fn: () => window.MediaAggregator.fetchItchPosts(signal, forceRefresh) },
-            { name: 'YouTube', fn: () => window.MediaAggregator.fetchYoutubeVideos(signal, { forceRefresh, filterByTitle: true }) }
+            { name: 'GitHub', fn: () => fetchGithubUpdates(game, signal, forceRefresh) }
         ];
+        // itch.io и YouTube относятся только к Starve Neon; у Alpha 01 и GC Adven
+        // обновления живут исключительно в GitHub issues с метками игры.
+        if (hasMediaSources(game)) {
+            sources.push(
+                { name: 'itch.io', fn: () => window.MediaAggregator.fetchItchPosts(signal, forceRefresh) },
+                { name: 'YouTube', fn: () => window.MediaAggregator.fetchYoutubeVideos(signal, { forceRefresh, filterByTitle: true }) }
+            );
+        }
 
         const promises = sources.map(source => {
             return source.fn()
@@ -319,7 +342,7 @@
         window.addEventListener('github-issue-created', e => {
             const issue = e.detail;
             if (!currentGame) return;
-            if (!issue.labels.some(l => l.name === 'type:update' && l.name === `game:${currentGame}`)) return;
+            if (!isUpdateIssueForGame(issue, currentGame)) return;
             if (!CONFIG.ALLOWED_AUTHORS.includes(issue.user.login)) return;
             cacheRemoveByPrefix(`game_issues_${currentGame}`);
             const cont = document.getElementById('game-updates');
@@ -362,15 +385,16 @@
 
         try {
             if (!forceRefresh) {
+                const useMedia = hasMediaSources(game);
                 const [cachedGh, cachedItch, cachedYt] = await Promise.all([
                     cacheGet(`game_issues_${game}`),
-                    Promise.resolve(readCache(ITCH_CACHE_KEY, Infinity)),
-                    Promise.resolve(readCache(YT_CACHE_KEY, Infinity))
+                    Promise.resolve(useMedia ? readCache(ITCH_CACHE_KEY, Infinity) : []),
+                    Promise.resolve(useMedia ? readCache(YT_CACHE_KEY, Infinity) : [])
                 ]);
 
                 if ((cachedGh && cachedGh.length) || (cachedItch && cachedItch.length) || (cachedYt && cachedYt.length)) {
                     const ghPosts = (cachedGh || []).filter(i =>
-                        i.labels.some(l => l.name === 'type:update') &&
+                        isUpdateIssueForGame(i, game) &&
                         CONFIG.ALLOWED_AUTHORS.includes(i.user.login)
                     ).map(i => normalizePost({
                         type: 'gh-update',
@@ -382,11 +406,12 @@
                         thumbnail: null
                     }));
 
+                    const keywords = getGameKeywords();
                     const ytFiltered = (cachedYt || [])
                         .map(normalizePost)
                         .filter(v => {
                             const title = (v.title || '').toLowerCase();
-                            return window.MediaAggregator.GAME_KEYWORDS.some(kw => title.includes(kw));
+                            return keywords.some(kw => title.includes(kw));
                         })
                         .filter(v => {
                             const dur = typeof v.duration === 'number' ? v.duration : null;

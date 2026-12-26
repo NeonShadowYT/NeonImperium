@@ -15,16 +15,16 @@
 //   — Non-http(s) запросы пропускаются.
 //   — Opaque не кешируется для CSS/JS — нельзя проверить SRI-целостность.
 
-importScripts('js/config.js?v=11');
+importScripts('js/config.js?v=12');
 
 const NC = (typeof self !== 'undefined' && self.NeonConfig) || {};
 
 const SW_CACHE_NAMES = NC.SW_CACHE_NAMES || {
-    STATIC: 'static-v11',
-    DYNAMIC: 'dynamic-v11',
-    IMAGES: 'images-v11',
-    API: 'github-api-v11',
-    RSS: 'rss-v5'
+    STATIC: 'static-v12',
+    DYNAMIC: 'dynamic-v12',
+    IMAGES: 'images-v12',
+    API: 'github-api-v12',
+    RSS: 'rss-v6'
 };
 
 const SW_CACHE_MAX_AGE = NC.SW_CACHE_MAX_AGE || {
@@ -67,6 +67,11 @@ const PRECACHE_URLS = [
     'css/theme.css',
     'css/theme-pages.css',
     'css/theme-responsive.css',
+    'css/fontawesome/all.min.css',
+    'css/fontawesome/webfonts/fa-solid-900.woff2',
+    'css/fontawesome/webfonts/fa-brands-400.woff2',
+    'css/fontawesome/webfonts/fa-regular-400.woff2',
+    'css/fontawesome/webfonts/fa-v4compatibility.woff2',
     'js/config.js',
     'js/core/cache-crypto.js',
     'js/core/dom-utils.js',

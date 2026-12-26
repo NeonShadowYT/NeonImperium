@@ -28,7 +28,8 @@ function initTiltEffect() {
             card.classList.contains('req-item') ||
             card.classList.contains('consumption-card') ||
             card.classList.contains('download-card') ||
-            card.classList.contains('features-extra')) return;
+            card.classList.contains('features-extra') ||
+            card.closest('.projects-grid--featured')) return;
 
         // ГЛАВНОЕ: если внутри есть .project-card (типичная структура
         // <a class="project-card-link tilt-card"><div class="project-card">...),

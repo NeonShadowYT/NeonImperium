@@ -30,6 +30,43 @@
   let queueCache = null;
   let queueCacheTime = 0;
   let processQueueDebounced = null;
+  let processingQueue = false;
+
+  const LOCAL_POSTS_KEY = 'optimistic_posts_v1';
+  const LOCAL_MAP_KEY = 'local_post_id_map';
+
+  function getLocalPostMap() {
+    try {
+      const m = JSON.parse(localStorage.getItem(LOCAL_MAP_KEY) || '{}');
+      return m && typeof m === 'object' ? m : {};
+    } catch (e) { return {}; }
+  }
+
+  function saveLocalPostMap(map) {
+    try { localStorage.setItem(LOCAL_MAP_KEY, JSON.stringify(map)); } catch (e) {}
+  }
+
+  function resolveLocalIssueNumber(issueNumber) {
+    if (typeof issueNumber === 'string' && issueNumber.startsWith('local-')) {
+      return getLocalPostMap()[issueNumber] || null;
+    }
+    return issueNumber;
+  }
+
+  function emitActionEvent(name, detail) {
+    try {
+      window.dispatchEvent(new CustomEvent(name, { detail }));
+    } catch (e) {}
+  }
+
+  function isPermanentError(err) {
+    if (!err) return false;
+    const msg = String(err.message || '').toLowerCase();
+    if (msg.includes('rate limit') || msg.includes('secondary') || msg.includes('timeout') || msg.includes('offline')) return false;
+    const status = Number(err.status) || 0;
+    if (!status) return false;
+    return status === 400 || status === 401 || status === 403 || status === 404 || status === 410 || status === 422;
+  }
 
   let bc = null;
   try {
@@ -160,6 +197,49 @@
     }
   }
 
+  async function getAllQueueItems(forceRefresh = false) {
+    try {
+      const db = await openDB();
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const store = tx.objectStore(STORE_NAME);
+      const items = await new Promise((resolve) => {
+        const req = store.getAll();
+        req.onsuccess = () => resolve(req.result || []);
+        req.onerror = () => resolve([]);
+      });
+      await tx.done;
+      return items
+        .filter(item => item.status === 'pending' || item.status === 'failed')
+        .sort((a, b) => a.timestamp - b.timestamp);
+    } catch (e) {
+      return [];
+    }
+  }
+
+  async function deleteQueueItem(id) {
+    const db = await openDB();
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    const store = tx.objectStore(STORE_NAME);
+    await new Promise((resolve, reject) => {
+      const req = store.delete(id);
+      req.onsuccess = resolve;
+      req.onerror = reject;
+    });
+    await tx.done;
+  }
+
+  async function putQueueItem(item) {
+    const db = await openDB();
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    const store = tx.objectStore(STORE_NAME);
+    await new Promise((resolve, reject) => {
+      const req = store.put(item);
+      req.onsuccess = resolve;
+      req.onerror = reject;
+    });
+    await tx.done;
+  }
+
   async function enqueueAction(action, data) {
     checkDayReset();
     const db = await openDB();
@@ -176,21 +256,23 @@
         if (action === 'reactions') {
           duplicate = items.some(item => item.data.issueNumber === data.issueNumber && item.data.content === data.content);
         } else if (action === 'comments') {
-          duplicate = items.some(item => item.data.issueNumber === data.issueNumber && item.data.body === data.body);
+          duplicate = items.some(item =>
+            (data.localId && item.data.localId === data.localId) ||
+            (item.data.issueNumber === data.issueNumber && item.data.body === data.body));
         } else if (action === 'posts') {
           if (data.mode === 'edit' && data.id) {
             duplicate = items.some(item => item.data.id === data.id);
           } else {
-            duplicate = items.some(item => item.data.title === data.title && item.data.body === data.body);
+            duplicate = items.some(item =>
+              (data.localId && item.data.localId === data.localId) ||
+              (item.data.title === data.title && item.data.body === data.body));
           }
         } else if (action === 'storageAdds') {
-          if (data.bookmark && data.bookmark.url) {
+          if (data.kind === 'sync' || (!data.bookmark && !data.bookmarks)) {
+            duplicate = items.some(item => item.action === 'storageAdds');
+          } else if (data.bookmark && data.bookmark.url) {
             duplicate = items.some(item => item.data.bookmark && item.data.bookmark.url === data.bookmark.url);
-          } else if (data.bookmarks) {
-            // массовое сохранение – пропускаем дублирование
           }
-        } else if (action === 'cacheClears') {
-          // всегда разрешено
         }
         resolve(duplicate);
       };
@@ -233,7 +315,7 @@
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
     });
-    if (item && item.status === 'pending') {
+    if (item && (item.status === 'pending' || item.status === 'failed')) {
       await new Promise((resolve, reject) => {
         const req = store.delete(actionId);
         req.onsuccess = resolve;
@@ -242,6 +324,7 @@
       await tx.done;
       queueCache = null;
       try { if (bc) bc.postMessage({ type: 'queue-updated' }); } catch (e) {}
+      emitActionEvent('neon-action-cancelled', { action: item.action, data: item.data });
       window.UIUtils?.showToast('Действие удалено из очереди', 'success');
       if (window._ratePanelOpen) refreshPanel();
       return true;
@@ -249,119 +332,161 @@
     return false;
   }
 
-  async function processQueue() {
-    checkDayReset();
+  async function retryAction(actionId) {
     const db = await openDB();
     const tx = db.transaction(STORE_NAME, 'readwrite');
     const store = tx.objectStore(STORE_NAME);
-    const index = store.index('status');
-    const range = IDBKeyRange.only('pending');
-    const pending = await new Promise((resolve) => {
-      const req = index.getAll(range);
+    const item = await new Promise((resolve, reject) => {
+      const req = store.get(actionId);
       req.onsuccess = () => resolve(req.result);
-      req.onerror = () => resolve([]);
+      req.onerror = () => reject(req.error);
     });
+    if (item) {
+      item.status = 'pending';
+      item.retries = 0;
+      item.nextRetryAt = 0;
+      item.lastError = null;
+      await new Promise((resolve, reject) => {
+        const req = store.put(item);
+        req.onsuccess = resolve;
+        req.onerror = reject;
+      });
+      await tx.done;
+      queueCache = null;
+      if (window._ratePanelOpen) refreshPanel();
+      processQueue().catch(console.warn);
+      return true;
+    }
+    await tx.done;
+    return false;
+  }
 
-    if (pending.length === 0) return;
+  async function processQueue() {
+    if (processingQueue) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    processingQueue = true;
+    try {
+      checkDayReset();
+      const pending = (await getAllQueueItems(true)).filter(i => i.status === 'pending');
+      if (pending.length === 0) return;
+      pending.sort((a, b) => a.timestamp - b.timestamp);
 
-    pending.sort((a, b) => a.timestamp - b.timestamp);
+      for (const item of pending) {
+        if (item.nextRetryAt && Date.now() < item.nextRetryAt) continue;
 
-    for (const item of pending) {
-      let valid = true;
-      if (window.GithubCore && typeof window.GithubCore.isActionStillValid === 'function') {
-        valid = await window.GithubCore.isActionStillValid(item.action, item.data);
-      }
-      if (!valid) {
-        await new Promise((resolve, reject) => {
-          const req = store.delete(item.id);
-          req.onsuccess = resolve;
-          req.onerror = reject;
-        });
-        continue;
-      }
+        let valid = true;
+        if (window.GithubCore && typeof window.GithubCore.isActionStillValid === 'function') {
+          try {
+            valid = await window.GithubCore.isActionStillValid(item.action, item.data);
+          } catch (e) { valid = true; }
+        }
+        if (!valid) {
+          await deleteQueueItem(item.id);
+          emitActionEvent('neon-action-cancelled', { action: item.action, data: item.data, reason: 'invalid' });
+          continue;
+        }
 
-      if (!checkLimit(item.action)) {
-        break;
-      }
+        if (!checkLimit(item.action)) continue;
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) break;
 
-      try {
-        await executeAction(item.action, item.data);
-        await new Promise((resolve, reject) => {
-          const req = store.delete(item.id);
-          req.onsuccess = resolve;
-          req.onerror = reject;
-        });
-        increment(item.action);
-        addHistory(item.action, item.data, 'completed');
-        await new Promise(r => setTimeout(r, 500));
-      } catch (err) {
-        console.warn('[RateLimits] Error executing queued action:', err);
-        if (err.status === 404 || err.message.includes('not found')) {
-          await new Promise((resolve, reject) => {
-            const req = store.delete(item.id);
-            req.onsuccess = resolve;
-            req.onerror = reject;
+        try {
+          const result = await executeAction(item.action, item.data);
+          const resolvedIssueNumber = (item.action === 'comments' || item.action === 'reactions')
+            ? resolveLocalIssueNumber(item.data.issueNumber) : item.data.issueNumber;
+
+          if (item.action === 'posts' && item.data.localId && result && result.number) {
+            const map = getLocalPostMap();
+            map[item.data.localId] = result.number;
+            saveLocalPostMap(map);
+          }
+          await deleteQueueItem(item.id);
+          increment(item.action);
+          addHistory(item.action, item.data, 'completed');
+          emitActionEvent('neon-action-completed', {
+            action: item.action, data: item.data, result, resolvedIssueNumber
           });
-          addHistory(item.action, item.data, 'failed');
-        } else {
-          if (item.retries >= 5) {
-            await new Promise((resolve, reject) => {
-              const req = store.delete(item.id);
-              req.onsuccess = resolve;
-              req.onerror = reject;
-            });
-            addHistory(item.action, item.data, 'failed');
-          } else {
-            item.retries++;
+          await new Promise(r => setTimeout(r, 400));
+        } catch (err) {
+          console.warn('[RateLimits] Error executing queued action:', err);
+          const permanent = isPermanentError(err);
+          const retryable = !permanent;
+          if (retryable && item.retries < 5) {
+            item.retries = (item.retries || 0) + 1;
+            item.nextRetryAt = Date.now() + Math.min(5 * 60 * 1000, 5000 * Math.pow(2, item.retries));
             item.status = 'pending';
-            await new Promise((resolve, reject) => {
-              const req = store.put(item);
-              req.onsuccess = resolve;
-              req.onerror = reject;
+            item.lastError = err.message || String(err);
+            await putQueueItem(item);
+          } else {
+            item.status = 'failed';
+            item.lastError = err.message || String(err);
+            await putQueueItem(item);
+            addHistory(item.action, item.data, 'failed');
+            emitActionEvent('neon-action-failed', {
+              action: item.action, data: item.data, error: item.lastError, permanent
             });
           }
         }
       }
+    } finally {
+      processingQueue = false;
+      queueCache = null;
+      try { if (bc) bc.postMessage({ type: 'queue-updated' }); } catch (e) {}
+      updateIndicators();
+      if (window._ratePanelOpen) refreshPanel();
     }
-    await tx.done;
-
-    queueCache = null;
-    try { if (bc) bc.postMessage({ type: 'queue-updated' }); } catch (e) {}
-    updateIndicators();
-    if (window._ratePanelOpen) refreshPanel();
   }
 
   async function executeAction(action, data) {
     switch (action) {
       case 'posts':
         if (data.mode === 'edit' && data.id) {
-          await window.GithubAPI.updateIssue(data.id, { title: data.title, body: data.body });
-        } else {
-          await window.GithubAPI.createIssue(data.title, data.body, data.labels);
+          return await window.GithubAPI.updateIssue(data.id, { title: data.title, body: data.body });
         }
-        break;
-      case 'comments':
-        await window.GithubAPI.addComment(data.issueNumber, data.body);
-        break;
+        return await window.GithubAPI.createIssue(data.title, data.body, data.labels);
+      case 'comments': {
+        const issueNumber = resolveLocalIssueNumber(data.issueNumber);
+        if (!issueNumber) {
+          const e = new Error('Пост ещё не опубликован — комментарий отправится после публикации');
+          e.retryable = true;
+          throw e;
+        }
+        return await window.GithubAPI.addComment(issueNumber, data.body);
+      }
       case 'storageAdds':
+        if (data.kind === 'sync' || (!data.bookmarks && !data.bookmark)) {
+          if (window.BookmarkStorage && window.BookmarkStorage._doSave) {
+            return await window.BookmarkStorage._doSave({});
+          }
+          return null;
+        }
         if (data.bookmarks) {
           if (window.BookmarkStorage && window.BookmarkStorage._doSave) {
-            await window.BookmarkStorage._doSave(data.bookmarks);
-          } else {
-            for (const bm of data.bookmarks) {
-              await window.BookmarkStorage.addBookmark(bm);
-            }
+            return await window.BookmarkStorage._doSave(data);
           }
-        } else if (data.bookmark) {
-          await window.BookmarkStorage.addBookmark(data.bookmark);
+          for (const bm of data.bookmarks) {
+            try { await window.BookmarkStorage.addBookmark(bm, { silent: true }); }
+            catch (e) { if (e.message !== 'duplicate') throw e; }
+          }
+          return null;
         }
-        break;
+        if (data.bookmark) {
+          try { return await window.BookmarkStorage.addBookmark(data.bookmark, { silent: true }); }
+          catch (e) { if (e.message !== 'duplicate') throw e; }
+          return null;
+        }
+        return null;
       case 'cacheClears':
         await clearAllCacheInternal();
-        break;
-      case 'reactions':
-        await window.GithubAPI.addReaction(data.issueNumber, data.content);
-        break;
+        return null;
+      case 'reactions': {
+        const issueNumber = resolveLocalIssueNumber(data.issueNumber);
+        if (!issueNumber) {
+          const e = new Error('Пост ещё не опубликован');
+          e.retryable = true;
+          throw e;
+        }
+        return await window.GithubAPI.addReaction(issueNumber, data.content);
+      }
       default:
         throw new Error('Unknown action');
     }
@@ -397,30 +522,38 @@
 
   // ---- Очистка кэша ----
   // Исключения включают i18n_ (переводы перезагрузятся сами, экономим сеть).
+  const PROTECTED_LOCAL_PREFIXES = [
+    'rate_limits', 'rate_history', 'license_agreed_v1', 'license_version',
+    'license_agreed_timestamp', 'preferredLanguage', 'github_token',
+    'github_token_local', 'remember_me', 'last_cache_clear',
+    'storage_gist_', 'bookmarks_', 'cache_encryption_key', 'storage_token_hash',
+    'storage_password', 'i18n_', 'local_post_id_map', 'optimistic_posts_v1',
+    'optimistic_comments_v1'
+  ];
+  const PROTECTED_SESSION_PREFIXES = [
+    'preferredLanguage', 'github_token', 'encryption_',
+    'cache_encryption_key', 'github_user', 'github_scopes',
+    'storage_token_hash', 'storage_password', 'i18n_'
+  ];
+
   async function clearAllCacheInternal() {
-    const cacheNames = await caches.keys();
-    for (const name of cacheNames) {
-      await caches.delete(name);
+    // Cache Storage: удаляем только runtime-кэши, оставляя app-shell (static-*)
+    if (typeof caches !== 'undefined') {
+      try {
+        const cacheNames = await caches.keys();
+        for (const name of cacheNames) {
+          if (String(name).startsWith('static-')) continue;
+          await caches.delete(name);
+        }
+      } catch (e) {}
     }
-    const exclude = [
-      'rate_limits', 'rate_history', 'license_agreed_v1', 'license_version',
-      'license_agreed_timestamp', 'preferredLanguage', 'github_token',
-      'github_token_local', 'remember_me', 'last_cache_clear',
-      'storage_gist_', 'cache_encryption_key', 'storage_token_hash', 'storage_password',
-      'i18n_'
-    ];
     for (const key of Object.keys(localStorage)) {
-      if (!exclude.some(ex => key.startsWith(ex))) {
+      if (!PROTECTED_LOCAL_PREFIXES.some(ex => key.startsWith(ex))) {
         localStorage.removeItem(key);
       }
     }
-    const sessionExclude = [
-      'preferredLanguage', 'github_token', 'encryption_key',
-      'cache_encryption_key', 'github_user', 'github_scopes',
-      'storage_token_hash', 'storage_password', 'i18n_'
-    ];
     for (const key of Object.keys(sessionStorage)) {
-      if (!sessionExclude.some(ex => key.startsWith(ex))) {
+      if (!PROTECTED_SESSION_PREFIXES.some(ex => key.startsWith(ex))) {
         sessionStorage.removeItem(key);
       }
     }
@@ -433,8 +566,9 @@
     const ttl = window.NeonConfig?.CACHE_TTL || window.GithubCore?.CONFIG?.CACHE_TTL || 600000;
     const excludedKeys = [
       'rate_limits', 'rate_history', 'license_', 'preferredLanguage', 'github_',
-      'remember_me', 'storage_gist_', 'cache_encryption_key', 'storage_token_hash',
-      'storage_password', 'i18n_'
+      'remember_me', 'storage_gist_', 'bookmarks_', 'cache_encryption_key',
+      'storage_token_hash', 'storage_password', 'i18n_', 'local_post_id_map',
+      'optimistic_posts_v1', 'optimistic_comments_v1'
     ];
     for (let i = sessionStorage.length - 1; i >= 0; i--) {
       const key = sessionStorage.key(i);
@@ -486,8 +620,13 @@
 
     window._ratePanelRefresh = () => {
       const body = modal.querySelector('.modal-body');
-      if (body) body.innerHTML = buildPanelHTML(t);
+      if (!body) return;
+      const activeTab = modal.querySelector('.rate-tab.active')?.dataset.tab || 'queue';
+      body.innerHTML = buildPanelHTML(t);
       bindPanelEvents(modal, t);
+      const tabBtn = modal.querySelector(`.rate-tab[data-tab="${activeTab}"]`);
+      if (tabBtn) tabBtn.click();
+      else loadQueueItems(modal, t);
     };
     refreshPanel = () => {
       if (window._ratePanelRefresh) {
@@ -520,8 +659,10 @@
       const body = modal.querySelector('.modal-body');
       if (body) body.innerHTML = buildPanelHTML(t);
       bindPanelEvents(modal, t);
-      loadQueueItems(modal, t);
-      loadHistoryItems(modal, t);
+      const activeTab = modal.querySelector('.rate-tab.active')?.dataset.tab || 'queue';
+      const tabBtn = modal.querySelector(`.rate-tab[data-tab="${activeTab}"]`);
+      if (tabBtn) tabBtn.click();
+      else loadQueueItems(modal, t);
     };
     window.addEventListener('languageChanged', langHandler);
     const closeWithCleanup = () => {
@@ -554,47 +695,7 @@
     const hours = Math.floor(msToMidnight / 3600000);
     const minutes = Math.floor((msToMidnight % 3600000) / 60000);
 
-    const style = `
-    <style>
-      .rate-panel{display:flex;flex-direction:column;gap:20px}
-      .rate-summary{display:flex;justify-content:space-between;align-items:center;background:var(--bg-inner-gradient);padding:12px 20px;border-radius:16px;border:1px solid var(--border);flex-wrap:wrap;gap:8px}
-      .rate-timer{font-size:14px;color:var(--text-secondary)}
-      .rate-timer strong{color:var(--accent)}
-      .rate-total{font-size:14px;color:var(--text-secondary)}
-      .rate-limits-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
-      .rate-limit-item{background:var(--bg-card);border-radius:12px;padding:12px 16px;border:1px solid var(--border)}
-      .rate-label{font-size:13px;color:var(--text-secondary);display:block;margin-bottom:6px}
-      .rate-bar{height:8px;background:var(--bg-primary);border-radius:10px;overflow:hidden;margin:6px 0}
-      .rate-fill{height:100%;border-radius:10px;transition:width 0.4s ease}
-      .rate-count{font-size:12px;color:var(--text-secondary);display:flex;justify-content:space-between}
-      .rate-count .used{color:var(--text-secondary)}
-      .rate-count .rem{font-weight:bold}
-      .rate-info{font-size:13px;color:var(--text-secondary);background:var(--bg-inner-gradient);padding:10px 16px;border-radius:12px;border-left:3px solid var(--accent)}
-      .rate-tabs{display:flex;gap:8px;border-bottom:1px solid var(--border);padding-bottom:8px;flex-wrap:wrap}
-      .rate-tab{background:transparent;border:none;color:var(--text-secondary);padding:6px 14px;border-radius:20px;cursor:pointer;font-family:var(--font-family);transition:0.2s;display:flex;align-items:center;gap:6px}
-      .rate-tab.active{background:var(--accent);color:#fff}
-      .rate-tab-content{margin-top:8px}
-      .rate-history-list,.rate-queue-list,.rate-cache-actions{max-height:300px;overflow-y:auto}
-      .rate-history-item,.rate-queue-item{display:flex;justify-content:space-between;padding:6px 12px;border-bottom:1px solid var(--border);font-size:13px;align-items:center}
-      .rate-history-item.completed .rate-status{color:#4caf50}
-      .rate-history-item.failed .rate-status{color:#f44336}
-      .rate-action{color:var(--text-primary)}
-      .rate-time{color:var(--text-secondary);font-size:12px}
-      .cache-buttons{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0}
-      .cache-buttons button{background:var(--bg-inner-gradient);border:1px solid var(--border);color:var(--text-secondary);padding:6px 14px;border-radius:30px;cursor:pointer;font-family:var(--font-family);transition:0.2s;display:flex;align-items:center;gap:6px}
-      .cache-buttons button:hover{background:var(--accent);color:#fff;border-color:var(--accent)}
-      .cache-key-item{display:flex;justify-content:space-between;padding:4px 8px;border-bottom:1px solid var(--border);font-size:12px;align-items:center}
-      .cache-key-item button{background:transparent;border:none;color:var(--text-secondary);cursor:pointer;font-size:14px}
-      .cache-key-item button:hover{color:#f44336}
-      .queue-cancel-btn{background:transparent;border:none;color:#f44336;cursor:pointer;font-size:14px}
-      .queue-cancel-btn:hover{color:#d32f2f}
-      .empty-queue{color:var(--text-secondary);text-align:center;padding:20px}
-      .cache-description{font-size:13px;color:var(--text-secondary);background:var(--bg-inner-gradient);padding:8px 16px;border-radius:12px;margin-bottom:10px}
-    </style>`;
-
-    const cacheKeys = getCacheKeys();
-
-    return style + `
+    return `
     <div class="rate-panel">
       <div class="rate-summary">
         <div class="rate-timer"><i class="fas fa-clock"></i> ${t('refreshIn')} <strong>${hours}ч ${minutes}м</strong></div>
@@ -632,23 +733,32 @@
         <div id="rate-history" style="display:none;" class="rate-history-list"></div>
         <div id="rate-cache" style="display:none;" class="rate-cache-actions">
           <div class="cache-description">
-            <i class="fas fa-info-circle"></i> ${t('cacheDescription') || 'Здесь хранятся временные данные: ответы GitHub API, превью изображений, результаты парсинга видео. Очистка не влияет на ваши закладки, лимиты и историю действий.'}
+            <i class="fas fa-info-circle"></i> ${t('cacheDescription') || 'Здесь хранятся временные данные: ответы GitHub API, превью изображений, результаты парсинга видео.'}
           </div>
-          <p><i class="fas fa-broom"></i> ${t('clearStaleCache')}:</p>
-          <div class="cache-keys-list">
-            ${cacheKeys.length === 0 ? `<p class="empty-queue">${t('noBookmarks')}</p>` :
-              cacheKeys.map(key => `
-                <div class="cache-key-item">
-                  <span>${escapeHtml(key)}</span>
-                  <button class="cache-delete-btn" data-key="${escapeHtml(key)}"><i class="fas fa-times"></i></button>
-                </div>
-              `).join('')}
+          <div class="cache-cards">
+            <div class="cache-action-card">
+              <span class="cache-action-icon"><i class="fas fa-broom"></i></span>
+              <div class="cache-action-body">
+                <h4>${t('clearStaleCache')}</h4>
+                <p>Удаляет только устаревшие записи кэша. Свежие данные, лимиты, очередь и закладки остаются на месте.</p>
+                <button id="clear-stale-cache" class="cache-action-btn"><i class="fas fa-broom"></i> ${t('clearStaleCache')}</button>
+              </div>
+            </div>
+            <div class="cache-action-card cache-action-card--danger">
+              <span class="cache-action-icon"><i class="fas fa-trash-alt"></i></span>
+              <div class="cache-action-body">
+                <h4>${t('clearAllCache')}</h4>
+                <p>Очищает кэш API, ленту, превью и временные данные. Лимиты, очередь публикаций, история, закладки, черновики и оптимистичные посты сохраняются.</p>
+                <button id="clear-all-cache" class="cache-action-btn cache-action-btn--danger"><i class="fas fa-trash-alt"></i> ${t('clearAllCache')}</button>
+              </div>
+            </div>
           </div>
-          <div class="cache-buttons">
-            <button id="clear-stale-cache"><i class="fas fa-broom"></i> ${t('clearStaleCache')}</button>
-            <button id="clear-all-cache"><i class="fas fa-trash-alt"></i> ${t('clearAllCache')}</button>
+          <div class="cache-keys-head">
+            <i class="fas fa-database"></i>
+            <span>Сохранённые данные кэша</span>
           </div>
-          <p style="font-size:12px; color:var(--text-secondary);">${t('cacheNote') || '* Лимиты, история, лицензия и токены НЕ удаляются.'}</p>
+          <div class="cache-keys-list"></div>
+          <p class="cache-note"><i class="fas fa-shield-alt"></i> ${t('cacheNote') || 'Лимиты, история, лицензия, токены, закладки и очередь НЕ удаляются.'}</p>
         </div>
       </div>
     </div>
@@ -683,14 +793,16 @@
     modal.querySelector('#clear-all-cache')?.addEventListener('click', async () => {
       const ok = await window.Dialog.showConfirm({
         title: t('clearAllCache') || 'Очистить весь кеш',
-        message: t('clearCacheConfirm') || 'Очистить весь кеш (кроме лимитов)?',
+        message: 'Очистить кэш API, ленту, превью и временные данные? Лимиты, очередь публикаций, история, закладки и черновики останутся нетронутыми.',
         confirmText: 'Очистить',
         cancelText: t('feedbackCancel') || 'Отмена',
         danger: true
       });
       if (ok) {
-        clearAllCacheInternal();
-        window.UIUtils?.showToast(t('cacheCleared'), 'success');
+        await clearAllCacheInternal();
+        addHistory('cacheClears', {}, 'completed');
+        if (checkLimit('cacheClears')) increment('cacheClears');
+        window.UIUtils?.showToast(t('cacheCleared') || 'Кэш очищен', 'success');
         refreshPanel();
       }
     });
@@ -731,26 +843,172 @@
           refreshPanel();
         }
       }
+      const retryBtn = e.target.closest('.queue-retry-btn');
+      if (retryBtn) {
+        const id = parseInt(retryBtn.dataset.id, 10);
+        if (id) await retryAction(id);
+      }
     });
+  }
+
+  function shortPreview(text, max = 160) {
+    const s = String(text || '').replace(/\s+/g, ' ').trim();
+    return s.length > max ? s.slice(0, max).trimEnd() + '…' : s;
+  }
+
+  function actionTitle(action, data, t) {
+    const issue = data?.issueNumber && String(data.issueNumber).startsWith('local-')
+      ? 'локальный пост' : '#' + (data?.issueNumber ?? '');
+    switch (action) {
+      case 'posts':
+        if (data?.mode === 'edit') return `Правка поста #${data.id}`;
+        return data?.title || 'Новый пост';
+      case 'comments':
+        return `Комментарий к посту ${issue}`;
+      case 'reactions':
+        return `${data?.content === 'eyes' ? '👀 Глаза' : '❤️ Сердце'} к посту ${issue}`;
+      case 'storageAdds':
+        if (data?.kind === 'sync' || (!data?.bookmark && !data?.bookmarks)) return 'Синхронизация закладок';
+        if (data?.bookmark) return data.bookmark.title || data.bookmark.url || 'Новая закладка';
+        if (data?.bookmarks) return `Сохранение закладок (${data.bookmarks.length})`;
+        return 'Сохранение закладок';
+      case 'cacheClears':
+        return 'Очистка кеша';
+      default:
+        return actionLabels[action] || action;
+    }
+  }
+
+  function actionSubtitle(action, data) {
+    switch (action) {
+      case 'posts': return shortPreview(data?.body, 180);
+      case 'comments': return shortPreview(data?.body, 160);
+      case 'storageAdds':
+        if (data?.kind === 'sync' || (!data?.bookmark && !data?.bookmarks)) return 'Изменения закладок будут отправлены в GitHub Gist';
+        if (data?.bookmark) return 'Добавление закладки в хранилище';
+        return 'Синхронизация списка закладок с GitHub Gist';
+      default: return '';
+    }
+  }
+
+  function getLocalPostsSafe() {
+    try {
+      const arr = JSON.parse(localStorage.getItem(LOCAL_POSTS_KEY) || '[]');
+      return Array.isArray(arr) ? arr : [];
+    } catch (e) { return []; }
+  }
+
+  function formatBytes(n) {
+    if (!n && n !== 0) return '';
+    if (n < 1024) return n + ' Б';
+    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' КБ';
+    return (n / 1024 / 1024).toFixed(2) + ' МБ';
+  }
+
+  function describeCacheKey(fullKey) {
+    const idx = fullKey.indexOf(':');
+    const storage = fullKey.slice(0, idx);
+    const rawKey = fullKey.slice(idx + 1);
+    const store = storage === 'session' ? sessionStorage : localStorage;
+    let size = 0;
+    try {
+      const val = store.getItem(rawKey);
+      size = val ? new Blob([val]).size : 0;
+    } catch (e) {}
+    let name = 'Временные данные';
+    let detail = rawKey;
+    if (rawKey.startsWith('news_feed_data')) { name = 'Лента новостей и постов'; detail = 'Кэш новостей, видео и обновлений'; }
+    else if (rawKey.startsWith('gh_api_')) { name = 'Ответы GitHub API'; detail = rawKey.replace(/^gh_api_/, ''); }
+    else if (rawKey.startsWith('video_preview_')) { name = 'Превью видео'; detail = rawKey.replace(/^video_preview_/, ''); }
+    else if (rawKey.startsWith('video_download_')) { name = 'Ссылки на скачивание видео'; detail = rawKey.replace(/^video_download_/, ''); }
+    else if (rawKey.startsWith('comments_')) { name = 'Кэш комментариев'; detail = rawKey; }
+    else if (rawKey.startsWith('reactions_')) { name = 'Кэш реакций'; detail = rawKey; }
+    else if (rawKey.startsWith('post_')) { name = 'Кэш просмотренных постов'; detail = rawKey; }
+    else if (rawKey.startsWith('game_issues_')) { name = 'Кэш обращений'; detail = rawKey; }
+    else if (rawKey.startsWith('github_all_releases')) { name = 'Список релизов GitHub'; detail = 'Все версии для загрузки'; }
+    else if (/^(unified_)?(yt|itch|rss|twitch)/i.test(rawKey)) { name = 'Внешние ленты'; detail = rawKey; }
+    else if (rawKey.startsWith('i18n_')) { name = 'Переводы'; detail = rawKey; }
+    return { name, detail, rawKey, storage, size };
   }
 
   async function loadQueueItems(modal, t) {
     const container = modal?.querySelector('#rate-queue');
     if (!container) return;
-    const items = await getPendingActions();
+    const items = await getAllQueueItems(true);
+    const pending = items.filter(i => i.status === 'pending');
+    const failed = items.filter(i => i.status === 'failed');
     const countEl = modal.querySelector('#queue-count');
-    if (countEl) countEl.textContent = items.length;
-    if (items.length === 0) {
-      container.innerHTML = `<div class="empty-queue"><i class="fas fa-check-circle"></i> ${t('noPendingActions')}</div>`;
-      return;
+    if (countEl) countEl.textContent = pending.length;
+
+    const localPosts = getLocalPostsSafe();
+    const pendingPosts = items.filter(i => i.action === 'posts' && i.data.mode !== 'edit');
+    const cards = [];
+    const seenLocal = new Set();
+    for (const item of pendingPosts) {
+      const localId = item.data.localId;
+      if (localId) seenLocal.add(localId);
+      cards.push({ item, data: item.data, status: item.status });
     }
-    container.innerHTML = items.map(item => `
-      <div class="rate-queue-item">
-        <span class="rate-action"><i class="fas ${actionIcons[item.action] || 'fa-circle'}"></i> ${t('action' + item.action.charAt(0).toUpperCase() + item.action.slice(1)) || actionLabels[item.action] || item.action}</span>
-        <span class="rate-time">${new Date(item.timestamp).toLocaleString()}</span>
-        <button class="queue-cancel-btn" data-id="${item.id}"><i class="fas fa-times"></i></button>
-      </div>
-    `).join('');
+    for (const lp of localPosts) {
+      if (lp.id && seenLocal.has(lp.id)) continue;
+      cards.push({ item: null, data: { title: lp.title, body: lp.body, labels: lp.labels || [], localId: lp.id, date: lp.date }, status: 'local' });
+    }
+
+    const otherItems = items.filter(i => !(i.action === 'posts' && i.data.mode !== 'edit'));
+
+    let html = '';
+    html += `<div class="rate-section-head"><i class="fas fa-paper-plane"></i> <div><h3>Посты, которые опубликуются позже</h3><span class="rate-section-hint">Они уже видны на сайте с пометкой ожидания и отправятся автоматически, когда появится лимит или связь.</span></div></div>`;
+    if (cards.length === 0) {
+      html += `<div class="rate-empty-inline"><i class="fas fa-inbox"></i> Нет отложенных постов — всё опубликовано.</div>`;
+    } else {
+      html += `<div class="queued-posts-grid">` + cards.map(({ item, data, status }) => {
+        const isFailed = status === 'failed';
+        const statusText = isFailed ? 'Не удалось — можно повторить' : (status === 'local' ? 'Ожидает очереди' : 'Опубликуется автоматически');
+        const labels = Array.isArray(data.labels) ? data.labels : [];
+        const time = item ? new Date(item.timestamp).toLocaleString() : (data.date ? new Date(data.date).toLocaleString() : 'сейчас');
+        return `
+          <div class="queued-post-card ${isFailed ? 'is-failed' : ''}">
+            <div class="queued-post-head">
+              <span class="queued-badge"><i class="fas ${isFailed ? 'fa-exclamation-triangle' : 'fa-clock'}"></i> ${escapeHtml(statusText)}</span>
+              <span class="queued-time">${escapeHtml(time)}</span>
+            </div>
+            <h4>${escapeHtml(data.title || 'Без названия')}</h4>
+            <p>${escapeHtml(shortPreview(data.body, 220))}</p>
+            ${labels.length ? `<div class="queued-labels">${labels.map(l => `<span>${escapeHtml(l)}</span>`).join('')}</div>` : ''}
+            ${isFailed && item.lastError ? `<div class="queued-error"><i class="fas fa-circle-exclamation"></i> ${escapeHtml(item.lastError)}</div>` : ''}
+            <div class="queued-post-foot">
+              ${item ? `<button class="queue-cancel-btn" data-id="${item.id}" title="Убрать из очереди"><i class="fas fa-trash-alt"></i> Убрать</button>` : ''}
+              ${item && isFailed ? `<button class="queue-retry-btn" data-id="${item.id}"><i class="fas fa-rotate-right"></i> Повторить</button>` : ''}
+            </div>
+          </div>`;
+      }).join('') + `</div>`;
+    }
+
+    html += `<div class="rate-section-head"><i class="fas fa-list-check"></i> <div><h3>Остальные действия в очереди</h3><span class="rate-section-hint">Комментарии, реакции, закладки и другие отложенные операции.</span></div></div>`;
+    if (otherItems.length === 0) {
+      html += `<div class="rate-empty-inline"><i class="fas fa-check-circle"></i> ${t('noPendingActions') || 'Нет отложенных действий'}</div>`;
+    } else {
+      html += `<div class="rate-queue-cards">` + otherItems.map(item => {
+        const isFailed = item.status === 'failed';
+        const title = actionTitle(item.action, item.data, t);
+        const sub = actionSubtitle(item.action, item.data);
+        const label = t('action' + item.action.charAt(0).toUpperCase() + item.action.slice(1)) || actionLabels[item.action] || item.action;
+        return `
+          <div class="rate-queue-card ${isFailed ? 'is-failed' : ''}">
+            <span class="rate-queue-icon"><i class="fas ${actionIcons[item.action] || 'fa-circle'}"></i></span>
+            <div class="rate-queue-info">
+              <div class="rate-queue-top"><strong>${escapeHtml(title)}</strong><span class="rate-queue-type">${escapeHtml(label)}</span></div>
+              ${sub ? `<p>${escapeHtml(sub)}</p>` : ''}
+              <small>${escapeHtml(new Date(item.timestamp).toLocaleString())}${isFailed ? ' · не отправлено' : (item.retries ? ` · попыток: ${item.retries}` : '')}${isFailed && item.lastError ? ' · ' + escapeHtml(item.lastError) : ''}</small>
+            </div>
+            <div class="rate-queue-actions">
+              ${isFailed ? `<button class="queue-retry-btn" data-id="${item.id}" title="Повторить"><i class="fas fa-rotate-right"></i></button>` : ''}
+              <button class="queue-cancel-btn" data-id="${item.id}" title="Убрать из очереди"><i class="fas fa-times"></i></button>
+            </div>
+          </div>`;
+      }).join('') + `</div>`;
+    }
+    container.innerHTML = html;
   }
 
   async function loadHistoryItems(modal, t) {
@@ -758,75 +1016,87 @@
     if (!container) return;
     const history = getHistory().slice(-50).reverse();
     if (history.length === 0) {
-      container.innerHTML = `<div class="empty-queue">${t('noBookmarks')}</div>`;
+      container.innerHTML = `<div class="empty-queue"><i class="fas fa-history"></i> История пока пуста</div>`;
       return;
     }
-    container.innerHTML = history.map(h => `
-      <div class="rate-history-item ${h.status}">
-        <span class="rate-action">${t('action' + h.action.charAt(0).toUpperCase() + h.action.slice(1)) || actionLabels[h.action] || h.action}</span>
-        <span class="rate-status">${h.status === 'completed' ? '✅' : '❌'}</span>
-        <span class="rate-time">${new Date(h.timestamp).toLocaleString()}</span>
-      </div>
-    `).join('');
+    container.innerHTML = `<div class="rate-history-cards">` + history.map(h => {
+      let data = {};
+      try { data = JSON.parse(h.data || '{}'); } catch (e) {}
+      const title = actionTitle(h.action, data, t);
+      const sub = actionSubtitle(h.action, data);
+      const label = t('action' + h.action.charAt(0).toUpperCase() + h.action.slice(1)) || actionLabels[h.action] || h.action;
+      return `
+        <div class="rate-history-card ${h.status}">
+          <span class="rate-history-status">${h.status === 'completed' ? '<i class="fas fa-check"></i>' : '<i class="fas fa-times"></i>'}</span>
+          <div class="rate-history-info">
+            <div class="rate-queue-top"><strong>${escapeHtml(title)}</strong><span class="rate-queue-type">${escapeHtml(label)}</span></div>
+            ${sub ? `<p>${escapeHtml(sub)}</p>` : ''}
+          </div>
+          <span class="rate-time">${escapeHtml(new Date(h.timestamp).toLocaleString())}</span>
+        </div>`;
+    }).join('') + `</div>`;
   }
 
-  function loadCacheItems(modal, t) {
-    const container = modal?.querySelector('.cache-keys-list');
-    if (!container) return;
+  function renderCacheKeysList(container, t) {
     const keys = getCacheKeys();
     if (keys.length === 0) {
-      container.innerHTML = `<p class="empty-queue">${t('noBookmarks')}</p>`;
+      container.innerHTML = `<div class="empty-queue"><i class="fas fa-database"></i> Кэш пуст — сохранять и очищать нечего.</div>`;
       return;
     }
-    container.innerHTML = keys.map(key => `
-      <div class="cache-key-item">
-        <span>${escapeHtml(key)}</span>
-        <button class="cache-delete-btn" data-key="${escapeHtml(key)}"><i class="fas fa-times"></i></button>
-      </div>
-    `).join('');
+    container.innerHTML = keys.map(key => {
+      const info = describeCacheKey(key);
+      return `
+        <div class="cache-key-item">
+          <span class="cache-key-icon"><i class="fas fa-database"></i></span>
+          <div class="cache-key-info">
+            <strong>${escapeHtml(info.name)}</strong>
+            <small title="${escapeHtml(info.detail)}">${escapeHtml(info.detail)}</small>
+          </div>
+          <span class="cache-key-meta">${info.storage === 'session' ? 'сессия' : 'локально'}${info.size ? ' · ' + formatBytes(info.size) : ''}</span>
+          <button class="cache-delete-btn" data-key="${escapeHtml(key)}" title="Удалить запись"><i class="fas fa-times"></i></button>
+        </div>`;
+    }).join('');
     container.querySelectorAll('.cache-delete-btn').forEach(btn => {
       btn.addEventListener('click', async (e) => {
         const key = btn.dataset.key;
         if (!key) return;
+        const info = describeCacheKey(key);
         const ok = await window.Dialog.showConfirm({
-          title: 'Удалить ключ',
-          message: `Удалить ключ "${key}"?`,
+          title: 'Удалить запись кэша',
+          message: `Удалить «${info.name}»? Это временные данные — лимиты, очередь и закладки не пострадают.`,
           confirmText: 'Удалить',
           cancelText: t('feedbackCancel') || 'Отмена',
           danger: true
         });
         if (ok) {
           deleteCacheKey(key);
-          window.UIUtils?.showToast(`Ключ "${key}" удален`, 'success');
+          window.UIUtils?.showToast('Запись кэша удалена', 'success');
           refreshPanel();
         }
       });
     });
   }
 
+  function loadCacheItems(modal, t) {
+    const container = modal?.querySelector('.cache-keys-list');
+    if (!container) return;
+    renderCacheKeysList(container, t);
+  }
+
   function getCacheKeys() {
     const keys = new Set();
-    const sessionExclude = [
-      'preferredLanguage', 'github_token', 'encryption_',
-      'cache_encryption_key', 'github_user', 'github_scopes',
-      'storage_token_hash', 'storage_password', 'i18n_'
-    ];
+    const sessionExclude = PROTECTED_SESSION_PREFIXES.concat(['last_comment_time']);
     for (let i = 0; i < sessionStorage.length; i++) {
       const key = sessionStorage.key(i);
-      if (key && !sessionExclude.some(ex => key.startsWith(ex))) {
+      if (!key || key.endsWith('_time')) continue;
+      if (!sessionExclude.some(ex => key.startsWith(ex))) {
         keys.add('session:' + key);
       }
     }
-    const exclude = [
-      'rate_limits', 'rate_history', 'license_agreed_v1', 'license_version',
-      'license_agreed_timestamp', 'preferredLanguage', 'github_token',
-      'github_token_local', 'remember_me', 'last_cache_clear',
-      'storage_gist_', 'cache_encryption_key', 'storage_token_hash',
-      'storage_password', 'i18n_'
-    ];
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
-      if (key && !exclude.some(ex => key.startsWith(ex))) {
+      if (!key || key.endsWith('_time')) continue;
+      if (!PROTECTED_LOCAL_PREFIXES.some(ex => key.startsWith(ex))) {
         keys.add('local:' + key);
       }
     }
@@ -834,12 +1104,15 @@
   }
 
   function deleteCacheKey(fullKey) {
-    const [storage, key] = fullKey.split(':', 2);
-    if (storage === 'session') {
-      sessionStorage.removeItem(key);
-    } else if (storage === 'local') {
-      localStorage.removeItem(key);
-    }
+    const idx = String(fullKey).indexOf(':');
+    if (idx === -1) return;
+    const storage = fullKey.slice(0, idx);
+    const key = fullKey.slice(idx + 1);
+    if (!key) return;
+    const store = storage === 'session' ? sessionStorage : storage === 'local' ? localStorage : null;
+    if (!store) return;
+    store.removeItem(key);
+    store.removeItem(key + '_time');
   }
 
   function updateTimerDisplay(modal) {
@@ -922,6 +1195,20 @@
 
     processQueue().catch(console.warn);
 
+    // Повторяем очередь сразу при возвращении сети и периодически (для отложенных повторов)
+    window.addEventListener('online', () => {
+      syncRegistered = false;
+      processQueue().catch(console.warn);
+    });
+    setInterval(() => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      getPendingActions().then(items => {
+        if (items.some(i => !i.nextRetryAt || Date.now() >= i.nextRetryAt)) {
+          processQueue().catch(console.warn);
+        }
+      }).catch(() => {});
+    }, 30000);
+
     window.addEventListener('github-auth-ready', () => {
       const profile = document.querySelector('.nav-profile');
       if (profile) {
@@ -988,6 +1275,8 @@
     getRemaining,
     enqueueAction,
     cancelAction,
+    retryAction,
+    getAllQueueItems,
     processQueue,
     openRatePanel,
     addIndicator,

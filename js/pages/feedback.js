@@ -129,9 +129,35 @@
     window.addEventListener('github-logout', () => { currentUser = null; checkAuthAndRender(); });
     window.addEventListener('github-issue-created', e => {
       const issue = e.detail;
-      if (!issue.labels.some(l => l.name === `game:${currentGame}`)) return;
+      if (!issue || !issue.labels || !issue.labels.some(l => (l.name || l) === `game:${currentGame}`)) return;
       cacheRemoveByPrefix(`game_issues_${currentGame}`);
-      allIssues = [issue, ...allIssues];
+      allIssues = [issue, ...allIssues.filter(i => String(i.number) !== String(issue.number))];
+      filterAndDisplay(true);
+    });
+    window.addEventListener('neon-local-post', e => {
+      const post = e.detail;
+      if (!post || post.game !== currentGame) return;
+      const pseudo = {
+        number: post.id,
+        title: post.title,
+        body: post.body,
+        user: { login: post.author },
+        created_at: post.date,
+        labels: (post.labels || []).map(name => ({ name })),
+        _local: true,
+        state: 'open'
+      };
+      allIssues = [pseudo, ...allIssues.filter(i => String(i.number) !== String(post.id))];
+      filterAndDisplay(true);
+    });
+    window.addEventListener('neon-local-post-resolved', e => {
+      const localId = e.detail?.localId;
+      if (!localId) return;
+      allIssues = allIssues.filter(i => String(i.number) !== String(localId));
+      const issue = e.detail?.issue;
+      if (issue && issue.labels && issue.labels.some(l => (l.name || l) === `game:${currentGame}`)) {
+        allIssues = [issue, ...allIssues.filter(i => String(i.number) !== String(issue.number))];
+      }
       filterAndDisplay(true);
     });
 
@@ -423,11 +449,58 @@
     return card;
   }
 
+  function findCachedPost(id) {
+    // 1) Оптимистичные локальные посты
+    try {
+      const local = JSON.parse(localStorage.getItem('optimistic_posts_v1') || '[]');
+      const lp = Array.isArray(local) ? local.find(p => String(p.id) === String(id)) : null;
+      if (lp) {
+        return {
+          id: lp.id, title: lp.title, body: lp.body, author: lp.author,
+          date: new Date(lp.date), game: lp.game || currentGame, labels: lp.labels || []
+        };
+      }
+    } catch (e) { /* noop */ }
+    // 2) Кэш ленты новостей
+    try {
+      const raw = JSON.parse(localStorage.getItem('news_feed_data_v24') || 'null');
+      const items = raw && Array.isArray(raw.items) ? raw.items : [];
+      const found = items.find(i => String(i.id) === String(id) || String(i.number) === String(id));
+      if (found) {
+        return {
+          id: found.id ?? found.number,
+          title: found.title,
+          body: found.body || '',
+          author: found.author || 'Unknown',
+          date: new Date(found.date || Date.now()),
+          game: found.game || currentGame,
+          labels: found.labels || []
+        };
+      }
+    } catch (e) { /* noop */ }
+    return null;
+  }
+
   async function openPostFromUrl(id) {
     try {
       if (!window.GithubAPI) await loadModule('js/core/github-api.js');
-      const issue = await window.GithubAPI.loadIssue(id);
-      if (!issue || issue.state === 'closed') {
+      let issue = null;
+      try {
+        issue = await window.GithubAPI.loadIssue(id);
+      } catch (loadErr) {
+        console.warn('[feedback.js] loadIssue failed, trying local cache:', loadErr);
+      }
+      if (!issue) {
+        const cached = findCachedPost(id);
+        if (cached) {
+          if (!window.UIFeedback) await loadModule('js/features/ui-feedback.js');
+          window.UIFeedback.openFullModal(cached);
+          return;
+        }
+        showToast(t('postLoadError'), 'error');
+        return;
+      }
+      if (issue.state === 'closed') {
         showToast(t('postNotFound'), 'error');
         return;
       }
@@ -446,6 +519,12 @@
       window.UIFeedback.openFullModal(item);
     } catch (err) {
       console.error('[feedback.js] openPostFromUrl error:', err);
+      const cached = findCachedPost(id);
+      if (cached) {
+        if (!window.UIFeedback) await loadModule('js/features/ui-feedback.js');
+        window.UIFeedback.openFullModal(cached);
+        return;
+      }
       showToast(t('postLoadError'), 'error');
     }
   }

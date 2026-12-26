@@ -179,10 +179,17 @@
         if (!err) return false;
         if (err instanceof TypeError) return true;
         if (err.name === 'AbortError') return true;
-        if (err.status === 429) return true;
+        if (err.status === 0 || err.status === 429) return true;
         if (err.status >= 500 && err.status < 600) return true;
-        const msg = String(err.message || '');
-        return msg.includes('rate limit') || msg.includes('secondary');
+        const msg = String(err.message || '').toLowerCase();
+        return msg.includes('rate limit') || msg.includes('secondary') ||
+            msg.includes('timeout') || msg.includes('offline') ||
+            msg.includes('failed to fetch') || msg.includes('network');
+    }
+
+    function isPermanentActionError(err) {
+        const status = err && err.status;
+        return status === 400 || status === 401 || status === 403 || status === 404 || status === 410 || status === 422;
     }
 
     // ============================================================
@@ -207,9 +214,11 @@
             return { queued: false, result: await asyncFn() };
         }
 
-        if (!window.RateLimits.checkLimit(actionType)) {
+        const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+
+        if (offline || !window.RateLimits.checkLimit(actionType)) {
             const actionId = await window.RateLimits.enqueueAction(actionType, payload);
-            return { queued: true, actionId };
+            return { queued: true, actionId, offline };
         }
 
         try {
@@ -220,9 +229,11 @@
             }
             return { queued: false, result };
         } catch (err) {
-            if (isRetryableError(err)) {
+            // Оптимистичный подход: всё, что не является окончательным отказом
+            // (офлайн, таймаут, лимиты, 5xx, сеть), сохраняем в очередь и повторим позже.
+            if (isRetryableError(err) || !isPermanentActionError(err)) {
                 const actionId = await window.RateLimits.enqueueAction(actionType, payload);
-                return { queued: true, actionId };
+                return { queued: true, actionId, error: err && err.message };
             }
             throw err;
         }

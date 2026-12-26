@@ -452,6 +452,7 @@
             if (bm.downloadUrlExpires) priv.downloadUrlExpires = bm.downloadUrlExpires;
             if (bm.postData) priv.postData = bm.postData;
             if (bm.videoData) priv.videoData = bm.videoData;
+            if (bm.twitchData) priv.twitchData = bm.twitchData;
             if (bm.linkData) priv.linkData = bm.linkData;
             privateList.push(priv);
         });
@@ -549,7 +550,18 @@
     function triggerSave() {
         if (!saveDebounced) {
             saveDebounced = debounce(async () => {
-                await performAction('storageAdds', { bookmarks }, saveBookmarksToGist);
+                try {
+                    // Не кладём весь список закладок в очередь — при повторе сохраним актуальное состояние
+                    const result = await performAction('storageAdds', { kind: 'sync' }, () => saveBookmarksToGist());
+                    if (result && result.queued && !triggerSave._queuedNotified) {
+                        triggerSave._queuedNotified = true;
+                        const t = (key) => window.I18n?.translate(key) || key;
+                        showToast(t('savedOfflineQueued') || 'Закладки сохранены локально и будут синхронизированы позже', 'info');
+                        setTimeout(() => { triggerSave._queuedNotified = false; }, 5000);
+                    }
+                } catch (e) {
+                    console.warn('[Storage] triggerSave failed:', e);
+                }
             }, SAVE_DEBOUNCE_MS);
         }
         saveDebounced();
@@ -641,15 +653,15 @@
         }
     }
 
-    async function addBookmark(bookmarkData) {
+    async function addBookmark(bookmarkData, options = {}) {
         await ensureStorage();
         const t = (key) => window.I18n?.translate(key) || key;
         if (bookmarkData.url && bookmarks.some(b => b.url === bookmarkData.url)) {
-            showToast(t('addedToFavorites'), 'info'); throw new Error('duplicate');
+            throw new Error('duplicate');
         }
         if (bookmarkData.saveData && bookmarkData.saveData.hash &&
             bookmarks.some(b => b.saveData && b.saveData.hash === bookmarkData.saveData.hash)) {
-            showToast(t('addedToFavorites'), 'info'); throw new Error('duplicate');
+            throw new Error('duplicate');
         }
         if (!bookmarkData.title && bookmarkData.url) {
             const meta = await fetchMetadata(bookmarkData.url);
@@ -673,6 +685,7 @@
             downloadUrlExpires: bookmarkData.downloadUrlExpires || null,
             postData: bookmarkData.postData || null,
             videoData: bookmarkData.videoData || null,
+            twitchData: bookmarkData.twitchData || null,
             linkData: bookmarkData.linkData || null,
             saveData: bookmarkData.saveData || null,
             author: bookmarkData.author || null,
@@ -686,7 +699,7 @@
         }
         cachedBookmarks = bookmarks.slice();
         triggerSave();
-        showToast(t('bookmarkAdded'), 'success');
+        // Уведомление показывает вызывающий код — один тост на действие
         const modal = window._StorageUI?.currentModal;
         if (window._StorageUI && window._StorageUI.addBookmarkCard && modal) {
             window._StorageUI.addBookmarkCard(newBookmark, modal);
@@ -906,6 +919,16 @@
         mergeBookmarksByType,
         splitBookmarks,
         saveBookmarksToGist,
+        _doSave: async (payload) => {
+            if (!isInitialized) {
+                try { await ensureStorage(); } catch (e) { /* попробуем сохранить доступное состояние */ }
+            }
+            if (!bookmarks.length && Array.isArray(payload?.bookmarks)) {
+                bookmarks = payload.bookmarks;
+                cachedBookmarks = bookmarks.slice();
+            }
+            return saveBookmarksToGist();
+        },
         triggerSave,
         ensureStorage,
         addBookmark,

@@ -190,10 +190,40 @@
             }
         },
         {
-            name: 'YouTube oEmbed',
-            test: (url) => url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([^&\n?#]+)/),
+            name: 'view_video.php',
+            test: (url) => /view_video\.php\?(?:.*&)?viewkey=/.test(url),
             fetch: async (url, signal) => {
-                const match = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([^&\n?#]+)/);
+                const keyMatch = url.match(/[?&]viewkey=([^&]+)/);
+                if (!keyMatch) return null;
+                const key = keyMatch[1];
+                const parsed = window._StorageMetadata?.parseVideoUrl?.(url);
+                const embedUrl = parsed?.embedUrl || null;
+                let title = null, thumbnail = null;
+                try {
+                    const proxyUrl = `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`;
+                    const resp = await fetch(proxyUrl, { signal });
+                    if (resp.ok) {
+                        const html = await resp.text();
+                        const doc = new DOMParser().parseFromString(html, 'text/html');
+                        title = doc.querySelector('meta[property="og:title"]')?.content
+                            || doc.querySelector('title')?.textContent?.trim() || null;
+                        thumbnail = doc.querySelector('meta[property="og:image"]')?.content
+                            || doc.querySelector('meta[name="twitter:image"]')?.content
+                            || doc.querySelector('video[poster]')?.getAttribute('poster') || null;
+                        if (thumbnail && thumbnail.startsWith('/')) {
+                            try { thumbnail = new URL(thumbnail, new URL(url).origin).href; } catch { /* noop */ }
+                        }
+                    }
+                } catch { /* embed всё равно вернём */ }
+                if (!embedUrl && !title && !thumbnail) return null;
+                return { title, thumbnail, embedUrl, type: 'video' };
+            }
+        },
+        {
+            name: 'YouTube oEmbed',
+            test: (url) => url.match(/(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([^&\n?#]+)/),
+            fetch: async (url, signal) => {
+                const match = url.match(/(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([^&\n?#]+)/);
                 if (!match) return null;
                 const id = match[1];
                 const resp = await fetch(

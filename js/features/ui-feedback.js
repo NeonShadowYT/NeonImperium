@@ -37,6 +37,162 @@
   let currentModalAbortController = null;
   let currentModalLoading = null;
 
+  // ---------- Локальные (оптимистичные) данные: комментарии, посты, реакции ----------
+  const OPT_COMMENTS_KEY = 'optimistic_comments_v1';
+  const OPT_POSTS_KEY = 'optimistic_posts_v1';
+  const LOCAL_ID_MAP_KEY = 'local_post_id_map';
+
+  function readLocalJson(key, fallback) {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fallback;
+    } catch (e) { return fallback; }
+  }
+  function writeLocalJson(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* noop */ }
+  }
+  function getLocalComments(issueNumber) {
+    const map = readLocalJson(OPT_COMMENTS_KEY, {});
+    return Array.isArray(map[String(issueNumber)]) ? map[String(issueNumber)] : [];
+  }
+  function saveLocalComment(issueNumber, comment) {
+    const map = readLocalJson(OPT_COMMENTS_KEY, {});
+    const key = String(issueNumber);
+    const list = Array.isArray(map[key]) ? map[key] : [];
+    if (!list.some(c => c.id === comment.id)) list.push(comment);
+    map[key] = list;
+    writeLocalJson(OPT_COMMENTS_KEY, map);
+  }
+  function updateLocalComment(issueNumber, commentId, patch) {
+    const map = readLocalJson(OPT_COMMENTS_KEY, {});
+    const key = String(issueNumber);
+    const list = Array.isArray(map[key]) ? map[key] : [];
+    const item = list.find(c => c.id === commentId);
+    if (item) Object.assign(item, patch);
+    map[key] = list;
+    writeLocalJson(OPT_COMMENTS_KEY, map);
+  }
+  function removeLocalComment(issueNumber, commentId) {
+    const map = readLocalJson(OPT_COMMENTS_KEY, {});
+    const key = String(issueNumber);
+    const list = (Array.isArray(map[key]) ? map[key] : []).filter(c => c.id !== commentId);
+    if (list.length) map[key] = list; else delete map[key];
+    writeLocalJson(OPT_COMMENTS_KEY, map);
+  }
+  function getLocalPosts() {
+    const list = readLocalJson(OPT_POSTS_KEY, []);
+    return Array.isArray(list) ? list : [];
+  }
+  function addLocalPost(post) {
+    const list = getLocalPosts().filter(p => p.id !== post.id);
+    list.unshift(post);
+    writeLocalJson(OPT_POSTS_KEY, list);
+  }
+  function removeLocalPost(localId) {
+    writeLocalJson(OPT_POSTS_KEY, getLocalPosts().filter(p => p.id !== localId));
+  }
+  function mergeComments(serverComments, issueNumber) {
+    const base = Array.isArray(serverComments) ? serverComments : [];
+    const local = getLocalComments(issueNumber);
+    const seen = new Set(base.map(c => c.id));
+    return [...base, ...local.filter(c => !seen.has(c.id))];
+  }
+  function extractThumbFromBody(body) {
+    if (!body) return null;
+    const md = String(body).match(/!\[[^\]]*\]\(\s*(https?:\/\/[^)\s]+)/);
+    if (md) return md[1];
+    const img = String(body).match(/<img[^>]+src=["'](https?:\/\/[^"']+)["']/i);
+    return img ? img[1] : null;
+  }
+  function isLocalPostId(id) { return String(id || '').startsWith('local-'); }
+  function isPendingLocalComment(c) { return !!(c && (c._pending || c._failed)); }
+
+  // Реакции: накладываем ожидающие из очереди поверх серверных (без отката)
+  async function overlayPendingReactions(container, issueNumber, reactions, currentUser, onAddHeart, onRemoveHeart) {
+    if (!container || !window.RateLimits?.getPendingActions) return;
+    try {
+      const pending = await window.RateLimits.getPendingActions();
+      const mine = (pending || []).filter(a => a.action === 'reactions' && String(a.data?.issueNumber) === String(issueNumber));
+      if (!mine.length) return;
+      if (!document.body.contains(container)) return;
+      const merged = reactions.slice();
+      const existing = new Set(merged.filter(r => r.user && r.user.login === currentUser).map(r => r.content));
+      mine.forEach(a => {
+        const content = a.data?.content;
+        if (!content || existing.has(content)) return;
+        existing.add(content);
+        merged.push({ content, user: { login: currentUser }, _pending: true });
+      });
+      renderReactionsBase(container, issueNumber, merged, currentUser, onAddHeart, onRemoveHeart, true);
+    } catch (e) { /* noop */ }
+  }
+
+  function handleQueueReplayEvent(e) {
+    const detail = e.detail || {};
+    const action = detail.action;
+    const data = detail.data || {};
+    if (action === 'comments') {
+      const issueKey = String(data.issueNumber || '');
+      if (data.localId) {
+        removeLocalComment(issueKey, data.localId);
+        // Если пост был локальным, переносим локальные комменты на серверный номер
+        if (detail.resolvedIssueNumber && String(detail.resolvedIssueNumber) !== issueKey) {
+          const map = readLocalJson(OPT_COMMENTS_KEY, {});
+          const list = map[issueKey] || [];
+          if (list.length) {
+            const target = String(detail.resolvedIssueNumber);
+            map[target] = [...(map[target] || []), ...list];
+            delete map[issueKey];
+            writeLocalJson(OPT_COMMENTS_KEY, map);
+          }
+        }
+      }
+      if (activeFullModal && String(activeFullModal.item.id) === issueKey) {
+        const container = activeFullModal.modal.querySelector('#modal-comments-list');
+        if (container) loadComments(activeFullModal.item.id, container, () => {});
+      }
+    }
+    if (action === 'posts' && data.localId) {
+      if (detail.resolvedIssueNumber) {
+        const map = readLocalJson(LOCAL_ID_MAP_KEY, {});
+        map[data.localId] = detail.resolvedIssueNumber;
+        writeLocalJson(LOCAL_ID_MAP_KEY, map);
+      }
+      removeLocalPost(data.localId);
+      window.dispatchEvent(new CustomEvent('neon-local-post-resolved', { detail: { localId: data.localId, issue: detail.result } }));
+    }
+    if (action === 'reactions' && activeFullModal && String(activeFullModal.item.id) === String(data.issueNumber)) {
+      const container = activeFullModal.modal.querySelector('#modal-reactions');
+      if (container) {
+        const cached = reactionsCache.get(data.issueNumber);
+        if (cached) renderReactions(container, data.issueNumber, cached, getCurrentUser());
+      }
+    }
+  }
+  window.addEventListener('neon-action-completed', handleQueueReplayEvent);
+  window.addEventListener('neon-action-failed', handleQueueReplayEvent);
+  window.addEventListener('neon-action-cancelled', (e) => {
+    const detail = e.detail || {};
+    const action = detail.action;
+    const data = detail.data || {};
+    if (action === 'posts' && data.localId) {
+      removeLocalPost(data.localId);
+      window.dispatchEvent(new CustomEvent('neon-local-post-resolved', { detail: { localId: data.localId, issue: null } }));
+    }
+    if (action === 'comments' && data.localId) {
+      removeLocalComment(String(data.issueNumber || ''), data.localId);
+      if (activeFullModal && String(activeFullModal.item.id) === String(data.issueNumber)) {
+        const container = activeFullModal.modal.querySelector('#modal-comments-list');
+        if (container) loadComments(activeFullModal.item.id, container, () => {});
+      }
+    }
+    if (action === 'reactions' && activeFullModal && String(activeFullModal.item.id) === String(data.issueNumber)) {
+      const container = activeFullModal.modal.querySelector('#modal-reactions');
+      const cached = reactionsCache.get(data.issueNumber);
+      if (container && cached) renderReactions(container, data.issueNumber, cached, getCurrentUser());
+    }
+  });
+
   // Динамический переводчик: смотрит на window.I18n в момент вызова.
   // Fallback на встроенные русские тексты для критичных ключей.
   function t(key) {
@@ -100,6 +256,13 @@
 
   function renderReactions(container, issueNumber, reactions, currentUser, onAddHeart, onRemoveHeart) {
     if (!container) return;
+    reactionsCache.set(issueNumber, reactions);
+    renderReactionsBase(container, issueNumber, reactions, currentUser, onAddHeart, onRemoveHeart, false);
+    overlayPendingReactions(container, issueNumber, reactions, currentUser, onAddHeart, onRemoveHeart);
+  }
+
+  function renderReactionsBase(container, issueNumber, reactions, currentUser, onAddHeart, onRemoveHeart, fromPending) {
+    if (!container) return;
     const filtered = reactions.filter(r => r.content === 'heart' || r.content === 'eyes');
     const counts = new Map();
     const userReactions = new Set();
@@ -129,40 +292,36 @@
     heartBtn.innerHTML = sanitizeHtml(`<span class="reaction-emoji">❤️</span><span class="reaction-count">${heartCount || ''}</span>`);
 
     if (!isHeartActive) {
-      heartBtn.addEventListener('click', async (e) => {
+      heartBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         if (!currentUser) { showToast(t('loginToGitHub'), 'error'); return; }
-        const valid = await isActionStillValid('reactions', { issueNumber, content: 'heart' });
-        if (!valid) {
-          showToast(t('alreadyHearted'), 'info');
-          return;
+        // Оптимистично: сразу показываем лайк, не дожидаясь сервера и не откатываем при ошибке
+        heartBtn.disabled = true;
+        heartBtn.style.pointerEvents = 'none';
+        heartBtn.style.background = 'linear-gradient(135deg, var(--accent-strong), #155f8c 60%, var(--accent-strong-2))';
+        heartBtn.style.color = '#fff';
+        heartBtn.style.opacity = '1';
+        const countSpan = heartBtn.querySelector('.reaction-count');
+        if (countSpan) {
+          const current = parseInt(countSpan.textContent) || 0;
+          countSpan.textContent = current + 1;
         }
-        try {
-          const result = await performAction('reactions', { issueNumber, content: 'heart' }, () => window.GithubAPI.addReaction(issueNumber, 'heart'));
-          if (result.queued) {
-            showToast(t('heartQueued'), 'info');
-          } else {
-            showToast(t('heartAdded'), 'success');
-          }
-          heartBtn.disabled = true;
-          heartBtn.style.pointerEvents = 'none';
-          heartBtn.style.background = 'var(--accent)';
-          heartBtn.style.color = '#fff';
-          const countSpan = heartBtn.querySelector('.reaction-count');
-          if (countSpan) {
-            const current = parseInt(countSpan.textContent) || 0;
-            countSpan.textContent = current + 1;
-          }
-          window.GithubAPI.loadReactions(issueNumber).then(newReactions => {
-            renderReactions(container, issueNumber, newReactions, currentUser, onAddHeart, onRemoveHeart);
-          }).catch(() => {});
-        } catch (err) {
-          showToast(t('loadError') + ': ' + err.message, 'error');
-          heartBtn.disabled = false;
-          heartBtn.style.pointerEvents = 'auto';
-          heartBtn.style.background = 'var(--bg-primary)';
-          heartBtn.style.color = 'var(--text-secondary)';
-        }
+        // Добавляем в кэш реакций, чтобы состояние не терялось при перерисовке
+        const cachedList = (reactionsCache.get(issueNumber) || reactions).slice();
+        cachedList.push({ content: 'heart', user: { login: currentUser }, _pending: true });
+        reactionsCache.set(issueNumber, cachedList);
+        performAction('reactions', { issueNumber, content: 'heart' }, () => window.GithubAPI.addReaction(issueNumber, 'heart'))
+          .then(result => {
+            if (result.queued) showToast(t('heartQueued'), 'info');
+            else showToast(t('heartAdded'), 'success');
+          })
+          .catch(err => {
+            // Не откатываем: лайк уже сохранён локально и попадёт в очередь
+            try {
+              if (window.RateLimits?.enqueueAction) window.RateLimits.enqueueAction('reactions', { issueNumber, content: 'heart' });
+            } catch (e2) { /* noop */ }
+            showToast(t('loadError') + ': ' + err.message, 'error');
+          });
       });
     } else {
       heartBtn.disabled = true;
@@ -179,31 +338,20 @@
     eyesSpan.innerHTML = sanitizeHtml(`<span class="reaction-emoji">👀</span><span class="reaction-count">${eyesCount || ''}</span>`);
     btnsDiv.appendChild(eyesSpan);
 
-    if (currentUser && !hasEyes) {
+    if (currentUser && !hasEyes && !fromPending && !isLocalPostId(issueNumber)) {
       const eyesKey = `eyes_${issueNumber}`;
       if (!sessionStorage.getItem(eyesKey)) {
         sessionStorage.setItem(eyesKey, '1');
-        isActionStillValid('reactions', { issueNumber, content: 'eyes' }).then(valid => {
-          if (valid) {
-            performAction('reactions', { issueNumber, content: 'eyes' }, () => window.GithubAPI.addReaction(issueNumber, 'eyes'))
-              .then(result => {
-                if (result.queued) {
-                  console.log('[👀] Реакция поставлена в очередь');
-                } else {
-                  console.log('[👀] Реакция успешно добавлена');
-                }
-                const countSpan = eyesSpan.querySelector('.reaction-count');
-                if (countSpan) {
-                  const current = parseInt(countSpan.textContent) || 0;
-                  countSpan.textContent = current + 1;
-                }
-                window.GithubAPI.loadReactions(issueNumber).then(newReactions => {
-                  renderReactions(container, issueNumber, newReactions, currentUser, onAddHeart, onRemoveHeart);
-                }).catch(() => {});
-              })
-              .catch(err => console.warn('Ошибка при добавлении 👀:', err));
-          }
-        }).catch(() => {});
+        const countSpan = eyesSpan.querySelector('.reaction-count');
+        if (countSpan) {
+          const current = parseInt(countSpan.textContent) || 0;
+          countSpan.textContent = current + 1;
+        }
+        performAction('reactions', { issueNumber, content: 'eyes' }, () => window.GithubAPI.addReaction(issueNumber, 'eyes'))
+          .then(result => {
+            console.log(result.queued ? '[👀] Реакция поставлена в очередь' : '[👀] Реакция успешно добавлена');
+          })
+          .catch(err => console.warn('Ошибка при добавлении 👀:', err));
       }
     }
 
@@ -211,29 +359,37 @@
   }
 
   async function loadComments(issueNumber, container, onUpdate, signal) {
+    if (isLocalPostId(issueNumber)) {
+      if (!signal?.aborted) renderComments(getLocalComments(issueNumber), container);
+      return;
+    }
     if (!window.GithubAPI) await loadModule('js/core/github-api.js');
 
     const lastErrorTime = commentsErrorTimestamps.get(issueNumber);
     if (lastErrorTime && (Date.now() - lastErrorTime < COMMENTS_ERROR_COOLDOWN)) {
-      container.innerHTML = '<p class="text-secondary" style="text-align:center;">Комментарии временно недоступны</p>';
+      const localOnly = getLocalComments(issueNumber);
+      if (localOnly.length) renderComments(localOnly, container);
+      else container.innerHTML = '<p class="text-secondary" style="text-align:center;">Комментарии временно недоступны</p>';
       return;
     }
 
     const cacheKey = `comments_${issueNumber}`;
     const cached = await cacheGet(cacheKey, COMMENTS_CACHE_TTL);
     if (cached && !signal?.aborted) {
-      renderComments(cached, container);
+      renderComments(mergeComments(cached, issueNumber), container);
       return;
     }
 
     if (pendingCommentsRequests.has(issueNumber)) {
       try {
         const comments = await pendingCommentsRequests.get(issueNumber);
-        if (!signal?.aborted) renderComments(comments, container);
+        if (!signal?.aborted) renderComments(mergeComments(comments, issueNumber), container);
       } catch (err) {
         if (err.name === 'AbortError') return;
         commentsErrorTimestamps.set(issueNumber, Date.now());
-        container.innerHTML = '<p class="error-message">Ошибка загрузки комментариев</p>';
+        const localOnly = getLocalComments(issueNumber);
+        if (localOnly.length) renderComments(localOnly, container);
+        else container.innerHTML = '<p class="error-message">Ошибка загрузки комментариев</p>';
       }
       return;
     }
@@ -266,11 +422,13 @@
     try {
       const comments = await promise;
       if (!signal?.aborted) {
-        renderComments(comments, container);
+        renderComments(mergeComments(comments, issueNumber), container);
       }
     } catch (err) {
       if (err.name === 'AbortError' || err.message === 'Aborted') return;
-      container.innerHTML = '<p class="error-message">Ошибка загрузки комментариев</p>';
+      const localOnly = getLocalComments(issueNumber);
+      if (localOnly.length) renderComments(localOnly, container);
+      else container.innerHTML = '<p class="error-message">Ошибка загрузки комментариев</p>';
     } finally {
       setTimeout(() => {
         pendingCommentsRequests.delete(issueNumber);
@@ -289,15 +447,20 @@
     const currentUser = getCurrentUser();
     const fragment = document.createDocumentFragment();
     for (const c of comments) {
-      const commentDiv = createElement('div', 'comment', { marginBottom: '8px', padding: '12px', background: 'var(--bg-primary)', borderRadius: '16px', position: 'relative' });
+      const pending = isPendingLocalComment(c);
+      const failed = !!c._failed;
+      const commentDiv = createElement('div', 'comment' + (pending ? ' comment--pending' : '') + (failed ? ' comment--failed' : ''), { marginBottom: '8px', padding: '12px', background: 'var(--bg-primary)', borderRadius: '16px', position: 'relative', opacity: pending ? '0.82' : '1' });
       commentDiv.dataset.id = c.id;
-      const header = createElement('div', 'comment-meta', { display: 'flex', justifyContent: 'space-between', fontSize: '12px', marginBottom: '4px' });
-      header.innerHTML = sanitizeHtml(`<span class="comment-author">${escapeHtml(c.user.login)}</span><span>${new Date(c.created_at).toLocaleString()}</span>`);
+      const header = createElement('div', 'comment-meta', { display: 'flex', justifyContent: 'space-between', fontSize: '12px', marginBottom: '4px', gap: '8px', flexWrap: 'wrap' });
+      const statusBadge = failed
+        ? '<span class="comment-status comment-status--failed">не отправлено — попробуем позже</span>'
+        : (pending ? '<span class="comment-status">ожидает отправки</span>' : '');
+      header.innerHTML = sanitizeHtml(`<span class="comment-author">${escapeHtml(c.user?.login || 'вы')}</span><span>${new Date(c.created_at).toLocaleString()} ${statusBadge}</span>`);
       const body = createElement('div', 'comment-body', { marginTop: '4px' });
       renderMarkdownWithEditor(c.body, body);
       commentDiv.appendChild(header);
       commentDiv.appendChild(body);
-      if (currentUser === c.user.login || isAdmin()) {
+      if (!pending && (currentUser === c.user?.login || isAdmin())) {
         const actions = createElement('div', 'comment-actions', { position: 'absolute', top: '8px', right: '8px', display: 'flex', gap: '4px', opacity: '0', transition: 'opacity 0.2s' });
         const editBtn = createElement('button', '', {}, { title: t('edit') });
         editBtn.innerHTML = '<i class="fas fa-pen"></i>';
@@ -344,27 +507,38 @@
     const currentUser = getCurrentUser();
     if (!currentUser) return showToast(t('loginToGitHub'), 'error');
 
-    try {
-      const result = await performAction('comments', { issueNumber, body }, () => window.GithubAPI.addComment(issueNumber, body));
-      if (result.queued) {
-        showToast(t('commentQueued'), 'info');
-        const container = document.getElementById('modal-comments-list');
-        if (container) {
-          const commentDiv = createElement('div', 'comment', { marginBottom: '8px', padding: '12px', background: 'var(--bg-primary)', borderRadius: '16px', opacity: '0.6' });
-          commentDiv.innerHTML = sanitizeHtml(`
-            <div class="comment-meta"><span class="comment-author">${escapeHtml(currentUser)}</span><span>сейчас</span></div>
-            <div class="comment-body">${escapeHtml(body)} <span style="font-size:11px; color:var(--text-secondary);">(ожидает синхронизации)</span></div>
-          `);
-          container.prepend(commentDiv);
+    // Оптимистично: сразу показываем комментарий и сохраняем локально
+    const tempId = 'local-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7);
+    const tempComment = {
+      id: tempId,
+      body,
+      user: { login: currentUser },
+      created_at: new Date().toISOString(),
+      _pending: true
+    };
+    saveLocalComment(issueNumber, tempComment);
+    const container = document.getElementById('modal-comments-list');
+    if (container) renderComments(mergeComments([], issueNumber), container);
+
+    performAction('comments', { issueNumber, body, localId: tempId }, () => window.GithubAPI.addComment(issueNumber, body))
+      .then(result => {
+        if (result.queued) {
+          showToast(t('commentQueued'), 'info');
+        } else {
+          removeLocalComment(issueNumber, tempId);
+          showToast(t('commentAdded'), 'success');
+          localStorage.setItem(LAST_COMMENT_KEY, Date.now().toString());
+          if (onUpdate) onUpdate();
         }
-      } else {
-        showToast(t('commentAdded'), 'success');
-        localStorage.setItem(LAST_COMMENT_KEY, Date.now().toString());
-        if (onUpdate) onUpdate();
-      }
-    } catch (err) {
-      showToast(t('loadError') + ': ' + err.message, 'error');
-    }
+      })
+      .catch(err => {
+        updateLocalComment(issueNumber, tempId, { _pending: false, _failed: true });
+        try {
+          if (window.RateLimits?.enqueueAction) window.RateLimits.enqueueAction('comments', { issueNumber, body, localId: tempId });
+        } catch (e2) { /* noop */ }
+        showToast(t('loadError') + ': ' + err.message, 'error');
+        if (container) renderComments(mergeComments([], issueNumber), container);
+      });
   }
 
   async function deleteComment(commentId, onUpdate) {
@@ -428,13 +602,15 @@
         url: `${location.origin}${location.pathname}?post=${postData.id}`,
         title: postData.title,
         type: 'post',
-        thumbnail: postData.thumbnail || 'images/default-news.webp',
+        thumbnail: postData.thumbnail || extractThumbFromBody(postData.body) || null,
         author: postData.author,
         date: postData.date,
         postData: postData
       });
       showToast(t('addToFavorites'), 'success');
-    } catch(e) { showToast(t('loadError') + ': ' + e.message, 'error'); }
+    } catch(e) {
+      if (e.message !== 'duplicate') showToast(t('loadError') + ': ' + e.message, 'error');
+    }
   }
 
   async function editPost(id, currentTitle, currentBody, game, labels) {
@@ -459,10 +635,11 @@
     const currentUser = getCurrentUser();
     const displayBody = body;
 
+    const isLocal = isLocalPostId(id);
     const isOwner = author === currentUser;
-    const canEdit = isOwner || isAdmin();
-    const canDelete = isOwner || isAdmin();
-    const canBookmark = currentUser && hasScope('gist');
+    const canEdit = !isLocal && (isOwner || isAdmin());
+    const canDelete = !isLocal && (isOwner || isAdmin());
+    const canBookmark = !isLocal && currentUser && hasScope('gist');
 
     // Защищённый перевод для loginToComment
     const ltcRaw = t('loginToComment');
@@ -528,7 +705,7 @@
       if (canBookmark) {
         const bookmarkBtn = createElement('button', 'action-btn', {}, { title: t('bookmark') });
         bookmarkBtn.innerHTML = '<i class="fas fa-bookmark"></i>';
-        bookmarkBtn.addEventListener('click', () => addToBookmarks({ id, title, author, date, game, labels, thumbnail: null }));
+        bookmarkBtn.addEventListener('click', () => addToBookmarks({ id, title, body, author, date, game, labels, thumbnail: extractThumbFromBody(body) }));
         actionsDiv.appendChild(bookmarkBtn);
       }
       const shareBtn = createElement('button', 'action-btn', {}, { title: t('share') });
@@ -563,7 +740,7 @@
       await loadComments(id, commentsContainer, refreshComments, abortSignal);
     }
 
-    if (currentUser && window.GithubAPI) {
+    if (currentUser && window.GithubAPI && !isLocal) {
       try {
         if (abortSignal.aborted) return;
         const reactionsCacheKey = `reactions_${id}`;
@@ -580,6 +757,8 @@
       } catch(e) {
         if (e.name === 'AbortError') return;
         console.warn('Reactions error:', e);
+        // Офлайн: показываем ожидающие реакции из очереди
+        renderReactions(reactionsContainer, id, [], currentUser);
       }
     }
 
@@ -843,26 +1022,55 @@
       else if (context === 'update') labels.push('type:update');
       else labels.push('type:idea');
 
-      const actionPayload = mode === 'edit' ? { mode: 'edit', id: existingId, title, body: finalBody } : { title, body: finalBody, labels };
-      try {
-        const result = await performAction('posts', actionPayload, () => {
-          if (mode === 'edit' && existingId) {
-            return window.GithubAPI.updateIssue(existingId, { title, body: finalBody });
-          } else {
-            return window.GithubAPI.createIssue(title, finalBody, labels);
-          }
-        });
+      const localId = mode === 'edit' ? null : 'local-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7);
+      const actionPayload = mode === 'edit'
+        ? { mode: 'edit', id: existingId, title, body: finalBody }
+        : { title, body: finalBody, labels, localId };
+
+      // Оптимистично: новый пост сразу появляется в ленте и открывается для комментариев
+      if (localId) {
+        const localPost = {
+          id: localId,
+          type: 'post',
+          title,
+          body: finalBody,
+          author: getCurrentUser(),
+          date: new Date().toISOString(),
+          game,
+          labels,
+          context,
+          _local: true
+        };
+        addLocalPost(localPost);
+        window.dispatchEvent(new CustomEvent('neon-local-post', { detail: localPost }));
+      }
+
+      clearDraft(draftKey);
+      closeModal();
+
+      performAction('posts', actionPayload, () => {
+        if (mode === 'edit' && existingId) {
+          return window.GithubAPI.updateIssue(existingId, { title, body: finalBody });
+        } else {
+          return window.GithubAPI.createIssue(title, finalBody, labels);
+        }
+      }).then(result => {
         if (result.queued) {
           showToast(t('postQueued'), 'info');
         } else {
           showToast(mode === 'edit' ? t('postUpdated') : t('postCreated'), 'success');
+          if (localId) removeLocalPost(localId);
+          window.dispatchEvent(new CustomEvent('neon-post-published', { detail: { localId, result: result.result } }));
         }
-        clearDraft(draftKey);
-        closeModal();
-        setTimeout(() => location.reload(), 800);
-      } catch (err) {
+      }).catch(err => {
+        // Не удаляем локальный пост: он остаётся в ленте как ожидающий
         showToast(t('loadError') + ': ' + err.message, 'error');
-      }
+        if (localId) {
+          try {
+            if (window.RateLimits?.enqueueAction) window.RateLimits.enqueueAction('posts', actionPayload);
+          } catch (e2) { /* noop */ }
+        }
+      });
     }, 1000);
     submitBtn.addEventListener('click', debouncedSubmit);
 
@@ -906,6 +1114,9 @@
     openFullModal,
     openEditorModal,
     addToBookmarks,
+    getLocalPosts,
+    removeLocalPost,
+    extractThumbFromBody,
     invalidateCache: (num) => { cacheRemoveByPrefix(`gh_api_/repos/${CONFIG.REPO_OWNER}/${CONFIG.REPO_NAME}/issues/${num}/reactions`); }
   };
 })();

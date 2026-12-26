@@ -139,7 +139,9 @@
         if (window.I18n && typeof window.I18n.getCurrentLang === 'function' && window.I18n.getCurrentLang()) {
             createLoginModal();
         } else {
+            window.addEventListener('languageLoaded', createLoginModal, { once: true });
             document.addEventListener('languageLoaded', createLoginModal, { once: true });
+            setTimeout(() => { if (!modal) createLoginModal(); }, 800);
         }
 
         restoreSession().catch(err => {

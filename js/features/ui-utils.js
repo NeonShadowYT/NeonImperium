@@ -2,7 +2,12 @@
 (function() {
     const { createElement, escapeHtml, loadModule } = GithubCore;
 
+    let lastToast = { key: '', at: 0 };
     function showToast(message, type = 'info', duration = 3000) {
+        const key = `${type}:${message}`;
+        const now = Date.now();
+        if (lastToast.key === key && now - lastToast.at < 1500) return;
+        lastToast = { key, at: now };
         const toast = createElement('div', `toast toast-${type}`, {
             position: 'fixed', bottom: '20px', right: '20px',
             background: type === 'error' ? '#f44336' : type === 'success' ? '#4caf50' : 'var(--accent)',

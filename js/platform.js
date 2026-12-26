@@ -458,10 +458,17 @@
         if (currentAbortController) currentAbortController.abort();
         currentAbortController = new AbortController();
         const signal = currentAbortController.signal;
+        let timeoutId = null;
+        const timeoutPromise = new Promise((_, reject) => {
+            timeoutId = setTimeout(() => {
+                try { currentAbortController?.abort(); } catch (e) { /* noop */ }
+                reject(new DOMException('timeout', 'AbortError'));
+            }, 7000);
+        });
 
         try {
             const url = `https://api.github.com/repos/${GH_OWNER}/${GH_REPO}/releases?per_page=100`;
-            const resp = await fetch(url, { signal });
+            const resp = await Promise.race([fetch(url, { signal }), timeoutPromise]);
             if (!resp.ok) throw new Error('Failed to fetch releases');
 
             const releases = await resp.json();
@@ -469,15 +476,15 @@
             cacheSet(RELEASES_CACHE_KEY, filtered);
             return filtered;
         } catch (e) {
-            if (e.name === 'AbortError') return [];
-
             const stale = cacheGetStale(RELEASES_CACHE_KEY);
             if (stale) {
                 console.warn('[Platform] Сеть недоступна, используем устаревший кеш');
                 return stale;
             }
+            if (e.name === 'AbortError') return [];
             throw e;
         } finally {
+            if (timeoutId) clearTimeout(timeoutId);
             currentAbortController = null;
         }
     }
@@ -644,11 +651,19 @@
 
     function findAssetsFor(release, platform, arch) {
         const all = parseAssets(release).filter(a => a.platform === platform);
-        if (arch === 'unknown') return all;
-        return all.filter(a => {
-            if (a.arch === 'unknown' || a.arch === 'universal') return true;
-            return a.arch === arch;
-        });
+        if (!arch || arch === 'unknown') return all;
+        // 64-bit системы умеют запускать 32-bit сборки, поэтому старые
+        // релизы только с x86 (или arm32 для arm64) тоже остаются доступными.
+        return all.filter(a => isArchCompatible(arch, a.arch));
+    }
+
+    function getArchRank(wantArch, fileArch) {
+        if (!wantArch || wantArch === 'unknown' ||
+            !fileArch || fileArch === 'unknown') return 3;
+        if (fileArch === wantArch) return 0;
+        if (fileArch === 'universal') return 1;
+        if (isArchCompatible(wantArch, fileArch)) return 2;
+        return 4;
     }
 
     function getAvailableArchitectures(platform) {
@@ -801,9 +816,10 @@
             archSelector.appendChild(btn);
         });
 
-        if (currentArch === 'x86' && userArch === 'x64' && !available.includes('x64')) {
+        const samePlatform = platform === getOS();
+        if (samePlatform && currentArch === 'x86' && userArch === 'x64' && !available.includes('x64')) {
             archNote.textContent = t('archCompat32On64');
-        } else if (currentArch === 'arm32' && userArch === 'arm64' && !available.includes('arm64')) {
+        } else if (samePlatform && currentArch === 'arm32' && userArch === 'arm64' && !available.includes('arm64')) {
             archNote.textContent = t('archCompatArm32On64');
         }
     }
@@ -934,23 +950,29 @@
         if (!assets || assets.length === 0) return null;
         if (assets.length === 1) return assets[0];
 
+        // Сначала выбираем файл подходящей архитектуры (точное совпадение,
+        // затем universal, затем совместимый 32-bit), и только потом — ОС.
+        const archRank = (asset) => getArchRank(currentArch, asset.arch);
+        const byArchThenOsDesc = (a, b) => {
+            const rankDiff = archRank(a) - archRank(b);
+            if (rankDiff !== 0) return rankDiff;
+            return (b.osMajor || 0) - (a.osMajor || 0);
+        };
+
         if (!userOS || userOS.major === null) {
-            const sorted = [...assets].sort(
-                (a, b) => (b.osMajor || 0) - (a.osMajor || 0)
-            );
-            return sorted[0];
+            return [...assets].sort(byArchThenOsDesc)[0];
         }
 
         const compatible = assets.filter(a => isOSCompatible(userOS, a.osMajor));
         if (compatible.length > 0) {
-            compatible.sort((a, b) => (b.osMajor || 0) - (a.osMajor || 0));
-            return compatible[0];
+            return compatible.sort(byArchThenOsDesc)[0];
         }
 
-        const sorted = [...assets].sort(
-            (a, b) => (a.osMajor || 0) - (b.osMajor || 0)
-        );
-        return sorted[0];
+        return [...assets].sort((a, b) => {
+            const rankDiff = archRank(a) - archRank(b);
+            if (rankDiff !== 0) return rankDiff;
+            return (a.osMajor || 0) - (b.osMajor || 0);
+        })[0];
     }
 
     // ============================================================
@@ -1054,19 +1076,26 @@
         }
         downloadFileInfo.textContent = infoParts.join(' · ');
 
-        if (!isArchCompatible(userArch, currentArch) &&
-            currentArch !== 'unknown' && userArch !== 'unknown') {
+        // Предупреждения об архитектуре/версии ОС относятся только к текущей платформе
+        // пользователя. На вкладке другой платформы (например, Android на Windows)
+        // сравнивать файл с архитектурой хоста нельзя.
+        const samePlatform = currentPlatform === getOS();
+
+        if (samePlatform &&
+            !isArchCompatible(userArch, asset.arch) &&
+            asset.arch && asset.arch !== 'unknown' &&
+            userArch !== 'unknown') {
             archWarning.style.display = '';
             archWarning.innerHTML = `
                 <i class="fas fa-exclamation-triangle"></i>
                 <span>${escapeHtml(t('archWarning', {
                     userArch: getArchLabel(userArch),
-                    fileArch: getArchLabel(currentArch)
+                    fileArch: getArchLabel(asset.arch)
                 }))}</span>
             `;
         }
 
-        if (userOS && userOS.major !== null &&
+        if (samePlatform && userOS && userOS.major !== null &&
             asset.osMajor !== null && asset.osVersion) {
             if (!isOSCompatible(userOS, asset.osMajor)) {
                 osWarning.style.display = '';
@@ -1144,6 +1173,11 @@
         archWarning = githubContainer.querySelector('#arch-warning');
         osWarning = githubContainer.querySelector('#os-warning');
         whatsNewBtn = githubContainer.querySelector('#whats-new-btn');
+
+        // Сначала показываем платформы и синхронизацию облака, не дожидаясь сети GitHub
+        if (currentPlatform === 'Web') currentPlatform = 'Windows';
+        renderPlatformSelector();
+        updateCloudVisibility(currentPlatform);
 
         try {
             [allReleases, userArch, userOS] = await Promise.all([
